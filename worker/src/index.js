@@ -24,6 +24,21 @@ const PUBLIC_TTL_SECONDS = {
 
 const MAX_MEMORY_ENTRIES = 80;
 const MEMORY_CACHE = new Map();
+const INFLIGHT_PUBLIC = new Map();
+const ALLOWED_CATEGORIES = new Set([
+    'general',
+    'business',
+    'technology',
+    'science',
+    'health',
+    'sports',
+    'entertainment',
+]);
+const ALLOWED_SORT_BY = new Set(['relevancy', 'popularity', 'publishedAt']);
+const COOLDOWN_KV_KEY = '__upstream_cooldown';
+const RATE_LIMIT_COOLDOWN_MS = 10 * 60 * 1000;
+const UPSTREAM_TIMEOUT_MS = 10_000;
+let upstreamCooldownUntil = 0;
 
 export default {
     async fetch(request, env, ctx) {
@@ -130,6 +145,7 @@ async function handlePublicNews(url, env, ctx) {
     }
 
     // 2. Check optional Cloudflare KV cache (global across all edge regions)
+    let staleKvBody = null;
     if (env.FEED_CACHE) {
         try {
             const kvVal = await env.FEED_CACHE.get(cacheKeyPath, { type: 'json' });
@@ -138,6 +154,7 @@ async function handlePublicNews(url, env, ctx) {
                     setMemoryCache(cacheKeyPath, kvVal.body, kvVal.expiresAt);
                     return cachedJsonResponse(kvVal.body, ttlSeconds, 'HIT-KV', env);
                 }
+                staleKvBody = kvVal.body;
             }
         } catch {
             // Fall through to Cache API / upstream
@@ -156,10 +173,67 @@ async function handlePublicNews(url, env, ctx) {
         // Ignore on *.workers.dev previews
     }
 
-    // 4. Fetch fresh from NewsAPI using secret env.NEWSAPI_KEY
+    const staleFallback = memEntry?.body ?? staleKvBody;
+
+    // 4. Honor active rate-limit cooldown so repeated misses serve stale/429 without hammering
+    if (await isUpstreamInCooldown(env)) {
+        if (staleFallback) {
+            return cachedJsonResponse(staleFallback, 300, 'STALE', env);
+        }
+        return jsonResponse(
+            {
+                status: 'error',
+                code: 'rateLimited',
+                message:
+                    'Public feed daily rate limit reached — try again later or connect a personal key in Account.',
+            },
+            429,
+            env
+        );
+    }
+
+    // 5. Coalesce concurrent cold-cache misses per isolate before fetching NewsAPI
+    let inflight = INFLIGHT_PUBLIC.get(cacheKeyPath);
+    if (!inflight) {
+        inflight = fetchAndCachePublicNews({
+            v2Path,
+            canonicalParams,
+            ttlSeconds,
+            cacheKeyPath,
+            cacheRequest,
+            env,
+            ctx,
+        }).finally(() => {
+            INFLIGHT_PUBLIC.delete(cacheKeyPath);
+        });
+        INFLIGHT_PUBLIC.set(cacheKeyPath, inflight);
+    }
+
+    const result = await inflight;
+    if (result.ok) {
+        return cachedJsonResponse(result.bodyText, ttlSeconds, 'MISS', env);
+    }
+    if (staleFallback) {
+        return cachedJsonResponse(staleFallback, 300, 'STALE', env);
+    }
+    return jsonResponse(result.errorPayload, result.status, env);
+}
+
+async function fetchAndCachePublicNews({
+    v2Path,
+    canonicalParams,
+    ttlSeconds,
+    cacheKeyPath,
+    cacheRequest,
+    env,
+    ctx,
+}) {
     const upstreamUrl = new URL(UPSTREAM + v2Path);
     canonicalParams.forEach((v, k) => upstreamUrl.searchParams.set(k, v));
     upstreamUrl.searchParams.set('apiKey', env.NEWSAPI_KEY);
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), UPSTREAM_TIMEOUT_MS);
 
     let upstreamRes;
     try {
@@ -168,16 +242,23 @@ async function handlePublicNews(url, env, ctx) {
                 'User-Agent': 'DispatchNews-Proxy/1.0',
                 Accept: 'application/json',
             },
+            signal: controller.signal,
         });
     } catch (err) {
-        if (memEntry?.body) {
-            return cachedJsonResponse(memEntry.body, 300, 'STALE', env);
-        }
-        return jsonResponse(
-            { error: 'Upstream fetch failed', detail: String(err) },
-            502,
-            env
-        );
+        const timedOut = err?.name === 'AbortError';
+        return {
+            ok: false,
+            status: timedOut ? 504 : 502,
+            errorPayload: {
+                status: 'error',
+                code: timedOut ? 'upstreamTimeout' : 'upstreamError',
+                message: timedOut
+                    ? 'Public news source timed out — please try again shortly.'
+                    : 'Could not reach the news source — please try again shortly.',
+            },
+        };
+    } finally {
+        clearTimeout(timer);
     }
 
     const bodyText = await upstreamRes.text();
@@ -188,28 +269,42 @@ async function handlePublicNews(url, env, ctx) {
         parsedBody = null;
     }
 
-    // If NewsAPI rate-limits/errors and we have stale cached data, serve stale gracefully
     if (!upstreamRes.ok || parsedBody?.status !== 'ok') {
-        const stale = memEntry?.body ?? (await getStaleKv(env, cacheKeyPath));
-        if (stale) {
-            return cachedJsonResponse(stale, 300, 'STALE', env);
+        const status = upstreamRes.status === 429 ? 429 : (upstreamRes.ok ? 502 : upstreamRes.status);
+        const upstreamCode = parsedBody?.code ?? 'publicFeedUnavailable';
+
+        if (status === 429 || upstreamCode === 'rateLimited') {
+            await setUpstreamCooldown(env, ctx);
+            return {
+                ok: false,
+                status: 429,
+                errorPayload: {
+                    status: 'error',
+                    code: 'rateLimited',
+                    message:
+                        'Public feed daily rate limit reached — try again later or connect a personal key in Account.',
+                },
+            };
         }
-        return new Response(bodyText, {
-            status: upstreamRes.ok ? 502 : upstreamRes.status,
-            headers: {
-                'Content-Type': 'application/json;charset=UTF-8',
-                ...corsHeaders(env),
+
+        // Never leak server-key details from upstream errors on public routes
+        return {
+            ok: false,
+            status: status >= 500 ? status : 503,
+            errorPayload: {
+                status: 'error',
+                code: 'publicFeedUnavailable',
+                message: 'Public feed is temporarily unavailable — please try again shortly.',
             },
-        });
+        };
     }
 
     const expiresAt = Date.now() + ttlSeconds * 1000;
     setMemoryCache(cacheKeyPath, bodyText, expiresAt);
 
     const cacheWriteTasks = [];
-
     if (env.FEED_CACHE) {
-        // Store slightly longer in KV (24h) so stale fallback remains available during quota spikes
+        // Store longer in KV (24h+) so stale fallback remains available during quota spikes
         cacheWriteTasks.push(
             env.FEED_CACHE.put(
                 cacheKeyPath,
@@ -236,19 +331,19 @@ async function handlePublicNews(url, env, ctx) {
         ctx.waitUntil(Promise.all(cacheWriteTasks));
     }
 
-    return cachedJsonResponse(bodyText, ttlSeconds, 'MISS', env);
+    return { ok: true, bodyText };
 }
 
 /** Strict parameter allowlist so arbitrary query variations cannot drain quota */
 function normalizePublicParams(v2Path, rawParams) {
     const out = new URLSearchParams();
     if (v2Path === '/v2/top-headlines') {
-        const language = rawParams.get('language') || 'en';
-        const category = rawParams.get('category');
+        const category = (rawParams.get('category') ?? '').trim().toLowerCase();
+        if (category && !ALLOWED_CATEGORIES.has(category)) return null;
         const pageSize = Math.min(Math.max(Number(rawParams.get('pageSize')) || 30, 1), 40);
         const page = Math.min(Math.max(Number(rawParams.get('page')) || 1, 1), 3);
 
-        out.set('language', language);
+        out.set('language', 'en');
         if (category) out.set('category', category);
         out.set('pageSize', String(pageSize));
         out.set('page', String(page));
@@ -256,22 +351,52 @@ function normalizePublicParams(v2Path, rawParams) {
     }
 
     if (v2Path === '/v2/everything') {
-        const q = (rawParams.get('q') ?? '').trim().slice(0, 120);
+        const q = (rawParams.get('q') ?? '').trim().toLowerCase().replace(/\s+/g, ' ').slice(0, 120);
         if (!q) return null;
-        const sortBy = rawParams.get('sortBy') || 'relevancy';
-        const language = rawParams.get('language') || 'en';
+        const rawSort = rawParams.get('sortBy') || 'relevancy';
+        const sortBy = ALLOWED_SORT_BY.has(rawSort) ? rawSort : 'relevancy';
         const pageSize = Math.min(Math.max(Number(rawParams.get('pageSize')) || 20, 1), 20);
         const page = Math.min(Math.max(Number(rawParams.get('page')) || 1, 1), 3);
 
         out.set('q', q);
         out.set('sortBy', sortBy);
-        out.set('language', language);
+        out.set('language', 'en');
         out.set('pageSize', String(pageSize));
         out.set('page', String(page));
         return out;
     }
 
     return null;
+}
+
+async function isUpstreamInCooldown(env) {
+    if (Date.now() < upstreamCooldownUntil) return true;
+    if (!env.FEED_CACHE) return false;
+    try {
+        const data = await env.FEED_CACHE.get(COOLDOWN_KV_KEY, { type: 'json' });
+        if (data?.until && Date.now() < data.until) {
+            upstreamCooldownUntil = data.until;
+            return true;
+        }
+    } catch {
+        // Ignore KV read errors
+    }
+    return false;
+}
+
+async function setUpstreamCooldown(env, ctx) {
+    upstreamCooldownUntil = Date.now() + RATE_LIMIT_COOLDOWN_MS;
+    if (!env.FEED_CACHE) return;
+    const putPromise = env.FEED_CACHE.put(
+        COOLDOWN_KV_KEY,
+        JSON.stringify({ until: upstreamCooldownUntil }),
+        { expirationTtl: Math.ceil(RATE_LIMIT_COOLDOWN_MS / 1000) }
+    ).catch(() => {});
+    if (ctx?.waitUntil) {
+        ctx.waitUntil(putPromise);
+    } else {
+        await putPromise;
+    }
 }
 
 function setMemoryCache(key, body, expiresAt) {
@@ -282,19 +407,12 @@ function setMemoryCache(key, body, expiresAt) {
     MEMORY_CACHE.set(key, { body, expiresAt });
 }
 
-async function getStaleKv(env, key) {
-    if (!env.FEED_CACHE) return null;
-    try {
-        const val = await env.FEED_CACHE.get(key, { type: 'json' });
-        return val?.body ?? null;
-    } catch {
-        return null;
-    }
-}
-
 // ── Personal user-key NewsAPI forwarding ──────────────────────────────────────
 
 async function forwardNewsRequest(upstreamUrl, env) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), UPSTREAM_TIMEOUT_MS);
+
     let upstreamRes;
     try {
         upstreamRes = await fetch(upstreamUrl.toString(), {
@@ -302,13 +420,23 @@ async function forwardNewsRequest(upstreamUrl, env) {
                 'User-Agent': 'DispatchNews-Proxy/1.0',
                 Accept: 'application/json',
             },
+            signal: controller.signal,
         });
     } catch (err) {
+        const timedOut = err?.name === 'AbortError';
         return jsonResponse(
-            { error: 'Upstream fetch failed', detail: String(err) },
-            502,
+            {
+                status: 'error',
+                code: timedOut ? 'upstreamTimeout' : 'upstreamError',
+                message: timedOut
+                    ? 'NewsAPI timed out — please try again shortly.'
+                    : 'Upstream fetch failed.',
+            },
+            timedOut ? 504 : 502,
             env
         );
+    } finally {
+        clearTimeout(timer);
     }
 
     const headers = new Headers(upstreamRes.headers);
@@ -334,7 +462,13 @@ async function handleEmbed(request, env) {
     } catch {
         return jsonResponse({ error: 'Invalid JSON body' }, 400, env);
     }
-    const texts = (body.texts ?? []).slice(0, 25);
+    if (!Array.isArray(body?.texts)) {
+        return jsonResponse({ error: '`texts` must be an array' }, 400, env);
+    }
+    const texts = body.texts
+        .slice(0, 25)
+        .map((t) => String(t ?? '').trim().slice(0, 512))
+        .filter(Boolean);
     if (!texts.length) {
         return jsonResponse({ vectors: [] }, 200, env);
     }
