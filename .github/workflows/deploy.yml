@@ -9,10 +9,10 @@ on:
       - 'worker/**'     # worker changes are handled by deploy-worker.yml
   workflow_dispatch:    # allows manual trigger from the Actions tab
 
-# Allow only one concurrent deployment; cancel in-flight runs
+# Allow only one concurrent deployment without interrupting an in-flight deployment
 concurrency:
   group: pages
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   build:
