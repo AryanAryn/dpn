@@ -32,11 +32,13 @@ export function SearchPage({ query, articles, onOpen }) {
         return () => { cancelled = true; };
     }, [query]);
 
+    const trimmedQuery = (query ?? '').trim();
+
     return (
         <>
             <SectionHead
-                label={`Results for "${query}"`}
-                note={`${articles.length} stories`}
+                label={trimmedQuery ? `Results for "${trimmedQuery}"` : 'Search'}
+                note={trimmedQuery ? `${articles.length} stories` : undefined}
             />
 
             {/* Sports score results (when query looks sport-related) */}
@@ -56,7 +58,9 @@ export function SearchPage({ query, articles, onOpen }) {
                         padding: '24px 0',
                     }}
                 >
-                    No results found.
+                    {trimmedQuery
+                        ? 'No results found.'
+                        : 'Enter a search term above to look up stories.'}
                 </p>
             )}
             <div className="article-list">

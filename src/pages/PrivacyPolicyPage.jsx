@@ -1,10 +1,11 @@
 import { useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
     SITE_NAME,
     CONTACT_EMAIL,
     NEWS_LS_KEY,
     SPORTS_LS_KEY,
+    SETUP_SEEN_LS_KEY,
     HISTORY_LS_KEY,
     PROFILE_LS_KEY,
     SUPPRESSED_LS_KEY,
@@ -51,8 +52,8 @@ export function PrivacyPolicyPage() {
                         </p>
                         <ul>
                             <li>
-                                <code>{NEWS_LS_KEY}</code> — your personal NewsAPI key, sent only
-                                in request headers when fetching news headlines or search results.
+                                <code>{NEWS_LS_KEY}</code> — optional personal NewsAPI key; if
+                                unset, headlines load from the site&apos;s cached public feed.
                             </li>
                             <li>
                                 <code>{SPORTS_LS_KEY}</code> — optional personal TheSportsDB key;
@@ -78,6 +79,10 @@ export function PrivacyPolicyPage() {
                                 not re-request embeddings.
                             </li>
                             <li>
+                                <code>{SETUP_SEEN_LS_KEY}</code> — stores whether you completed or
+                                skipped the optional first-visit setup screen.
+                            </li>
+                            <li>
                                 <code>dispatch_shown_feed</code> — URLs and timestamps of recently
                                 featured articles (retained for 6 hours) so fresh stories surface on
                                 repeat visits.
@@ -85,7 +90,7 @@ export function PrivacyPolicyPage() {
                         </ul>
                         <p>
                             You are in full control of this data: on the{' '}
-                            <a href="#/account">Account</a> page, you can update or clear your
+                            <Link to="/account">Account</Link> page, you can update or clear your
                             NewsAPI and TheSportsDB keys, remove individual items or clear all of
                             <strong> Recently read</strong>, and{' '}
                             <strong>Reset feed profile</strong> independently without affecting
@@ -97,15 +102,21 @@ export function PrivacyPolicyPage() {
                     <section className="static-section">
                         <h2>§ 3 — Server requests &amp; stateless proxy</h2>
                         <p>
-                            Your reading history, suppressed topics, and interest profile never
-                            leave your browser. In production, the app communicates with a
-                            stateless Cloudflare Worker only for two technical functions:
+                            Your reading history, removed topics, and feed profile never leave your
+                            browser. In production, the app communicates with a stateless
+                            Cloudflare Worker only for three technical functions:
                         </p>
                         <ul>
                             <li>
-                                <strong>NewsAPI CORS relay</strong> — forwards your{' '}
-                                <code>X-Api-Key</code> header to NewsAPI (since NewsAPI blocks
-                                direct non-localhost browser calls on free plans) and strips{' '}
+                                <strong>Public cached feed (<code>GET /public/v2/*</code>)</strong>{' '}
+                                — when you have not added a personal NewsAPI key, headlines and
+                                search results are served from an edge-cached public proxy backed by
+                                the site&apos;s server-side Worker secret.
+                            </li>
+                            <li>
+                                <strong>Personal NewsAPI CORS relay (<code>GET /v2/*</code>)</strong>{' '}
+                                — when you provide your own NewsAPI key, the Worker forwards your{' '}
+                                <code>X-Api-Key</code> header to NewsAPI and strips{' '}
                                 <code>Set-Cookie</code> headers on responses. Keys are never stored
                                 or logged by the Worker.
                             </li>
@@ -235,7 +246,7 @@ export function PrivacyPolicyPage() {
                         <p>
                             Questions or privacy requests:{' '}
                             <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a> or via our{' '}
-                            <a href="#/contact">Contact page</a>.
+                            <Link to="/contact">Contact page</Link>.
                         </p>
                     </section>
 

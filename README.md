@@ -37,7 +37,7 @@
 | Layer | Choice |
 |---|---|
 | Framework | React 18 + Vite 5 |
-| Routing | React Router v7 (`HashRouter` for GitHub Pages) |
+| Routing | React Router v7 (`BrowserRouter` + static route HTMLs for GitHub Pages) |
 | Styling | Plain CSS with design tokens (`src/index.css`) |
 | Fonts | Playfair Display · Merriweather · Roboto Condensed |
 | NLP | [compromise](https://github.com/spencermountain/compromise) v14 |
@@ -65,11 +65,12 @@ npm install
 Create a `.env` file in the project root:
 
 ```env
+NEWSAPI_KEY=                 # local dev only (server-side Vite proxy; never exposed in client JS)
 VITE_SPORTSDB_KEY=123        # optional default v1 key ("123" if omitted; users can override in the browser)
 VITE_PROXY_URL=              # your Cloudflare Worker URL for production builds
 ```
 
-> **No `VITE_NEWSAPI_KEY` needed.** Users enter their own NewsAPI key on first visit (and optionally their own TheSportsDB key). Keys are stored in `localStorage` only (`dispatch_newsapi_key`, `dispatch_sportsdb_key`) and never stored on any server.
+> **Public-first + optional personal keys.** In production, the Cloudflare Worker serves an edge-cached public feed using its `NEWSAPI_KEY` secret so crawlers and returning visitors see content immediately. First-time human visitors see a skippable optional setup screen (`dispatch_setup_done`), and users can enter or update personal NewsAPI / TheSportsDB keys anytime in **Account** (`localStorage`: `dispatch_newsapi_key`, `dispatch_sportsdb_key`).
 
 ### 3. Site identity (for forks)
 
@@ -91,7 +92,7 @@ These values are shared across the header, footer, About, Privacy Policy, Terms 
 npm run dev
 ```
 
-Open [http://localhost:5173](http://localhost:5173). On first visit you will be prompted for your NewsAPI key (from [newsapi.org/register](https://newsapi.org/register)) and an optional TheSportsDB v1 key (from [thesportsdb.com/documentation](https://www.thesportsdb.com/documentation), or leave blank for free key `123`). Vite proxies `/newsapi` and `/sportsdb` locally — no CORS issues. Local dev automatically falls back to pure on-device TF-IDF ranking.
+Open [http://localhost:5173](http://localhost:5173). With `NEWSAPI_KEY` in `.env`, the public feed loads right away (or you can add personal keys anytime in **Account**). Vite proxies `/public-newsapi`, `/newsapi`, and `/sportsdb` locally — no CORS issues. Local dev automatically falls back to pure on-device TF-IDF ranking.
 
 ### 5. Production build
 
@@ -138,25 +139,28 @@ Vectors are cached in `localStorage` under `dispatch_embed_vec` (capped at 300 e
 
 ---
 
-## Cloudflare Worker (CORS Proxy + AI Embeddings)
+## Cloudflare Worker (Public Cache + CORS Proxy + AI Embeddings)
 
-The worker in `worker/` provides three routes:
+The worker in `worker/` provides four routes:
 
-1. **`GET /health`** — returns `{"status":"ok","worker":"dispatch-proxy"}` for health checks.
-2. **`GET /v2/*`** — stateless CORS proxy for NewsAPI. Forwards the user's `X-Api-Key` header as the upstream `apiKey` query parameter, adds CORS headers restricted to `ALLOWED_ORIGIN` in `worker/wrangler.toml`, and strips `Set-Cookie`.
-3. **`POST /embed`** — accepts up to 25 article texts per call and returns 384-dimensional vectors from `@cf/baai/bge-small-en-v1.5` via the [Cloudflare Workers AI](https://developers.cloudflare.com/workers-ai/) `[ai]` binding.
+1. **`GET /health`** — returns `{"status":"ok","worker":"dispatch-proxy","publicFeed":true|false}` for health checks.
+2. **`GET /public/v2/*`** — edge-cached public feed (`/v2/top-headlines` cached 2 hours, `/v2/everything` cached 30 minutes) using the encrypted Worker secret `NEWSAPI_KEY`, with stale fallback if upstream errors.
+3. **`GET /v2/*`** — pass-through CORS proxy for users supplying their own `X-Api-Key` header, restricted to `ALLOWED_ORIGIN` in `worker/wrangler.toml`.
+4. **`POST /embed`** — accepts up to 25 article texts per call and returns 384-dimensional vectors from `@cf/baai/bge-small-en-v1.5` via the [Cloudflare Workers AI](https://developers.cloudflare.com/workers-ai/) `[ai]` binding.
 
 ```bash
 npm install -g wrangler
 wrangler login
-cd worker && npm install && npm run deploy
+cd worker && npm install
+npx wrangler secret put NEWSAPI_KEY   # store your NewsAPI key encrypted on Cloudflare
+npm run deploy
 ```
 
 Copy the printed worker URL into `.env` (`VITE_PROXY_URL=...`) and the GitHub repository variable of the same name.
 
 > **CF AI binding** is declared in `worker/wrangler.toml` under `[ai]` and requires no extra secrets.
 
-> **CI/CD**: pushing changes under `worker/` triggers `.github/workflows/deploy-worker.yml`. Requires a `CF_API_TOKEN` secret with *Workers Scripts: Edit* permission.
+> **CI/CD**: pushing changes under `worker/` triggers `.github/workflows/deploy-worker.yml`. Requires a `CF_API_TOKEN` secret with *Workers Scripts: Edit* permission. Cloudflare preserves your `NEWSAPI_KEY` secret across automated deploys.
 
 ---
 
@@ -195,19 +199,20 @@ src/
 ├── utils/
 │   ├── recommend.js                # TF-IDF + NLP · cosine similarity · semantic blended ranking
 │   └── time.js
-├── App.jsx                         # Routing, auth guard, and app shell
+├── App.jsx                         # Routing, legacy hash redirect, canonical sync, and app shell
 ├── main.jsx                        # React root mount
 ├── config.js                       # Site identity, API config, nav sections, localStorage keys
 └── index.css                       # Design tokens + full stylesheet
 public/
+├── ads.txt                         # Google AdSense authorized seller declaration
 ├── CNAME                           # Custom domain for GitHub Pages
 ├── robots.txt                      # Allows all crawlers; points to sitemap
-└── sitemap.xml                     # Canonical root URL declaration
+└── sitemap.xml                     # Sitemap of all public section & policy routes
 worker/
 ├── package.json
 ├── README.md
 ├── wrangler.toml                   # [ai] binding and ALLOWED_ORIGIN config
-└── src/index.js                    # /health · /v2/* CORS proxy · POST /embed endpoint
+└── src/index.js                    # /health · /public/v2/* cached feed · /v2/* CORS proxy · /embed
 ```
 
 ---

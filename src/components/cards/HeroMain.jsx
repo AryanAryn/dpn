@@ -12,9 +12,11 @@ export function HeroMain({ article, onOpen }) {
         >
             {article.urlToImage && (
                 <img
+                    ref={(el) => {
+                        if (el) el.setAttribute('fetchpriority', 'high');
+                    }}
                     src={article.urlToImage}
                     alt=""
-                    fetchpriority="high"
                     onError={(e) => { e.target.style.display = 'none'; }}
                 />
             )}

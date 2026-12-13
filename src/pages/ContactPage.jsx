@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
     SITE_NAME,
     SITE_OWNER,
@@ -114,13 +114,13 @@ export function ContactPage() {
                             <li>
                                 <strong>API key &amp; feed reset</strong> — swap or clear your
                                 NewsAPI key, suppress topics, or reset recommendations in{' '}
-                                <a href="#/account">Account settings</a>.
+                                <Link to="/account">Account settings</Link>.
                             </li>
                             <li>
                                 <strong>Policies &amp; terms</strong> — review browser storage,
                                 Cloudflare Worker proxying, and AdSense disclosures in the{' '}
-                                <a href="#/privacy">Privacy Policy</a> and{' '}
-                                <a href="#/terms">Terms of Service</a>.
+                                <Link to="/privacy">Privacy Policy</Link> and{' '}
+                                <Link to="/terms">Terms of Service</Link>.
                             </li>
                         </ul>
                     </section>

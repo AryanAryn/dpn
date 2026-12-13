@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
     SITE_NAME,
     SITE_OWNER,
@@ -58,10 +58,11 @@ export function AboutPage() {
                             .
                         </p>
                         <p>
-                            There are no user accounts, login walls, or tracking databases. You
-                            supply your own free NewsAPI key — and optionally your own TheSportsDB
-                            key (or use the built-in free public key) — stored solely in your
-                            browser&apos;s <code>localStorage</code>.
+                            There are no user accounts, login walls, or tracking databases. Every
+                            page works immediately via the site&apos;s edge-cached public feed, and
+                            you can optionally supply your own NewsAPI or TheSportsDB keys in{' '}
+                            <Link to="/account">Account</Link> (stored solely in your browser&apos;s{' '}
+                            <code>localStorage</code>).
                         </p>
                     </section>
 
@@ -90,7 +91,7 @@ export function AboutPage() {
                                 <strong>Full topic control</strong> — inspect your top interest tags
                                 on the home sidebar, remove individual topics, or reset your feed
                                 profile independently of Recently read from the{' '}
-                                <a href="#/account">Account</a> page.
+                                <Link to="/account">Account</Link> page.
                             </li>
                         </ul>
                     </section>
@@ -98,12 +99,13 @@ export function AboutPage() {
                     <section className="static-section">
                         <h2>§ 3 — Privacy-first architecture</h2>
                         <p>
-                            The frontend is a static React application with no database and no
+                            The frontend is a static React application with no user database and no
                             first-party analytics. In production, a stateless Cloudflare Worker
-                            handles two minimal tasks: forwarding your NewsAPI requests with CORS
-                            headers (without logging or storing your key) and computing embeddings
-                            from public article snippets. Your reading history and interest
-                            profile never leave your device.
+                            handles three tasks: serving the edge-cached public NewsAPI feed via a
+                            server-side Worker secret, forwarding optional personal{' '}
+                            <code>X-Api-Key</code> requests with CORS headers (without logging or
+                            storing keys), and computing semantic embeddings from public article
+                            snippets. Your reading history and feed profile never leave your device.
                         </p>
                     </section>
 
@@ -163,7 +165,7 @@ export function AboutPage() {
                             </a>
                             . Have feedback or legal questions? Reach out via{' '}
                             <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a> or visit the{' '}
-                            <a href="#/contact">Contact page</a>.
+                            <Link to="/contact">Contact page</Link>.
                         </p>
                         <p>
                             Originally built through conversational AI-assisted development with{' '}

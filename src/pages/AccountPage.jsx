@@ -1,6 +1,11 @@
 import { useState, useCallback, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { getStoredKey, clearStoredKey } from '../api/newsApi';
+import {
+    getStoredKey,
+    setStoredKey,
+    clearStoredKey,
+    validateNewsKey,
+} from '../api/newsApi';
 import {
     getStoredSportsKey,
     setStoredSportsKey,
@@ -52,14 +57,19 @@ function maskKey(val) {
     return val.slice(0, 6) + '••••••••••••••••••••' + val.slice(-4);
 }
 
-export function AccountPage({ onClearKey }) {
+export function AccountPage({ onKeyChange }) {
     const navigate = useNavigate();
     const [revealed, setRevealed] = useState(false);
     const [sportsRevealed, setSportsRevealed] = useState(false);
-    const [showConfirm, setShowConfirm] = useState(false);
     const [showResetConfirm, setShowResetConfirm] = useState(false);
     const [showClearHistoryConfirm, setShowClearHistoryConfirm] = useState(false);
     const [showAllHistory, setShowAllHistory] = useState(false);
+
+    const [customNewsKey, setCustomNewsKey] = useState(() => getStoredKey());
+    const [editingNews, setEditingNews] = useState(false);
+    const [newsDraft, setNewsDraft] = useState('');
+    const [newsSaving, setNewsSaving] = useState(false);
+    const [newsError, setNewsError] = useState('');
 
     const [customSportsKey, setCustomSportsKey] = useState(() => getStoredSportsKey());
     const [editingSports, setEditingSports] = useState(false);
@@ -67,7 +77,6 @@ export function AccountPage({ onClearKey }) {
     const [sportsSaving, setSportsSaving] = useState(false);
     const [sportsError, setSportsError] = useState('');
 
-    const storedKey = getStoredKey();
     const {
         history,
         profileHistory,
@@ -94,10 +103,47 @@ export function AccountPage({ onClearKey }) {
         navigate(`/search?q=${encodeURIComponent(q)}`);
     }, [navigate]);
 
-    function handleChangeKey() {
+    function openNewsEditor() {
+        setNewsDraft(customNewsKey);
+        setNewsError('');
+        setEditingNews(true);
+    }
+
+    async function handleSaveNewsKey(e) {
+        e.preventDefault();
+        const trimmed = newsDraft.trim();
+        if (!trimmed) {
+            clearStoredKey();
+            setCustomNewsKey('');
+            setRevealed(false);
+            setEditingNews(false);
+            setNewsError('');
+            onKeyChange?.();
+            return;
+        }
+
+        setNewsSaving(true);
+        setNewsError('');
+        try {
+            await validateNewsKey(trimmed);
+            setStoredKey(trimmed);
+            setCustomNewsKey(trimmed);
+            setEditingNews(false);
+            onKeyChange?.();
+        } catch (err) {
+            setNewsError(err.message ?? 'Could not validate NewsAPI key.');
+        } finally {
+            setNewsSaving(false);
+        }
+    }
+
+    function handleResetNewsKey() {
         clearStoredKey();
-        onClearKey();
-        navigate('/auth', { replace: true });
+        setCustomNewsKey('');
+        setRevealed(false);
+        setEditingNews(false);
+        setNewsError('');
+        onKeyChange?.();
     }
 
     function openSportsEditor() {
@@ -170,7 +216,7 @@ export function AccountPage({ onClearKey }) {
                             <div>
                                 <h1 className="account-title">Your Account</h1>
                                 <p className="account-subtitle">
-                                    Manage your API credentials, feed profile, and reading history.
+                                    Manage optional API keys, feed profile, and reading history.
                                 </p>
                             </div>
                         </div>
@@ -188,7 +234,7 @@ export function AccountPage({ onClearKey }) {
                     </div>
 
                     <div className="account-grid">
-                        {/* Left column: grouped API credentials */}
+                        {/* Grouped API credentials */}
                         <section className="account-panel" aria-labelledby="credentials-heading">
                             <div className="account-panel-head">
                                 <h2 className="account-panel-title" id="credentials-heading">
@@ -200,73 +246,104 @@ export function AccountPage({ onClearKey }) {
                             <div className="account-cred-group">
                                 <div className="account-cred-head">
                                     <h3 className="account-cred-title">NewsAPI</h3>
-                                    <span className="account-cred-badge account-cred-badge--required">
-                                        Required
+                                    <span
+                                        className={`account-cred-badge${
+                                            customNewsKey ? '' : ' account-cred-badge--muted'
+                                        }`}
+                                    >
+                                        {customNewsKey
+                                            ? 'Custom key active'
+                                            : 'Using public feed'}
                                     </span>
                                 </div>
 
                                 <div className="account-key-row">
                                     <code className="account-key-value">
-                                        {revealed ? storedKey : maskKey(storedKey)}
+                                        {customNewsKey
+                                            ? (revealed ? customNewsKey : maskKey(customNewsKey))
+                                            : 'Public edition feed (shared edge cache)'}
                                     </code>
-                                    <button
-                                        className="account-btn-ghost"
-                                        onClick={() => setRevealed((v) => !v)}
-                                        aria-label={
-                                            revealed ? 'Hide NewsAPI key' : 'Reveal NewsAPI key'
-                                        }
-                                        title={revealed ? 'Hide key' : 'Reveal key'}
-                                    >
-                                        <EyeToggleIcon visible={revealed} />
-                                    </button>
+                                    {customNewsKey && (
+                                        <button
+                                            className="account-btn-ghost"
+                                            onClick={() => setRevealed((v) => !v)}
+                                            aria-label={
+                                                revealed ? 'Hide NewsAPI key' : 'Reveal NewsAPI key'
+                                            }
+                                            title={revealed ? 'Hide key' : 'Reveal key'}
+                                        >
+                                            <EyeToggleIcon visible={revealed} />
+                                        </button>
+                                    )}
                                 </div>
 
                                 <p className="account-key-note">
-                                    Saved in browser <code>localStorage</code> and sent only in
-                                    request headers when fetching headlines. Need a new key? Get
-                                    one free at{' '}
+                                    Headlines load automatically from the site&apos;s cached public
+                                    feed. Optionally add your own free key from{' '}
                                     <a
                                         href="https://newsapi.org/register"
                                         target="_blank"
                                         rel="noopener noreferrer"
                                     >
                                         newsapi.org/register
-                                    </a>
-                                    .
+                                    </a>{' '}
+                                    for dedicated personal quota and uncached queries.
                                 </p>
 
-                                <div className="account-panel-actions">
-                                    {!showConfirm ? (
+                                {!editingNews ? (
+                                    <div className="account-panel-actions">
                                         <button
                                             className="account-btn-danger"
-                                            onClick={() => setShowConfirm(true)}
+                                            onClick={openNewsEditor}
                                         >
-                                            Change NewsAPI key
+                                            {customNewsKey
+                                                ? 'Change NewsAPI key'
+                                                : 'Set custom NewsAPI key'}
                                         </button>
-                                    ) : (
-                                        <div className="account-confirm">
-                                            <p>
-                                                This clears your saved NewsAPI key and returns you
-                                                to the setup screen. Your reading history and feed
-                                                profile stay intact.
-                                            </p>
-                                            <div className="account-confirm-btns">
-                                                <button
-                                                    className="account-btn-danger"
-                                                    onClick={handleChangeKey}
-                                                >
-                                                    Yes, clear key
-                                                </button>
-                                                <button
-                                                    className="account-btn-ghost account-btn-ghost-text"
-                                                    onClick={() => setShowConfirm(false)}
-                                                >
-                                                    Cancel
-                                                </button>
-                                            </div>
+                                        {customNewsKey && (
+                                            <button
+                                                className="account-btn-ghost account-btn-ghost-text"
+                                                onClick={handleResetNewsKey}
+                                            >
+                                                Use public feed
+                                            </button>
+                                        )}
+                                    </div>
+                                ) : (
+                                    <form
+                                        onSubmit={handleSaveNewsKey}
+                                        className="account-edit-form"
+                                    >
+                                        <div className="auth-input-row">
+                                            <input
+                                                type="text"
+                                                value={newsDraft}
+                                                onChange={(e) => setNewsDraft(e.target.value)}
+                                                placeholder="32-char NewsAPI key (blank for public feed)…"
+                                                spellCheck={false}
+                                                autoFocus
+                                            />
+                                            <button type="submit" disabled={newsSaving}>
+                                                {newsSaving ? 'Checking…' : 'Save key'}
+                                            </button>
                                         </div>
-                                    )}
-                                </div>
+
+                                        {newsError && <div className="auth-error">{newsError}</div>}
+
+                                        <div className="account-edit-actions">
+                                            <button
+                                                type="button"
+                                                className="account-btn-ghost account-btn-ghost-text"
+                                                onClick={() => {
+                                                    setEditingNews(false);
+                                                    setNewsError('');
+                                                }}
+                                            >
+                                                Cancel
+                                            </button>
+                                        </div>
+                                    </form>
+                                )}
                             </div>
 
                             <div className="account-cred-group">
@@ -379,7 +456,7 @@ export function AccountPage({ onClearKey }) {
                             </div>
                         </section>
 
-                        {/* Right column: single black Feed profile block */}
+                        {/* Single black Feed profile block */}
                         <aside className="account-feed-box" aria-labelledby="feed-profile-heading">
                             <div className="account-feed-head">
                                 <h2 className="account-feed-title" id="feed-profile-heading">

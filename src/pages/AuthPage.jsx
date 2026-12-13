@@ -1,16 +1,24 @@
-import { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { setStoredKey } from '../api/newsApi';
+import { useState, useEffect, useCallback } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import {
+    getStoredKey,
+    setStoredKey,
+    clearStoredKey,
+    validateNewsKey,
+    markSetupDone,
+} from '../api/newsApi';
 import {
     getStoredSportsKey,
     setStoredSportsKey,
     clearStoredSportsKey,
     validateSportsKey,
 } from '../api/sportsApi';
-import { NEWS_BASE, DEFAULT_SPORTS_KEY, SITE_NAME } from '../config.js';
+import { DEFAULT_SPORTS_KEY, SITE_NAME } from '../config.js';
+import { Masthead } from '../components/Masthead';
+import { Footer } from '../components/Footer';
 
-export function AuthPage({ onSave }) {
-    const [key, setKey] = useState('');
+export function AuthPage({ onSave, onSkip }) {
+    const [key, setKey] = useState(() => getStoredKey());
     const [sportsKey, setSportsKey] = useState(() => getStoredSportsKey());
     const [error, setError] = useState('');
     const [testing, setTesting] = useState(false);
@@ -20,46 +28,39 @@ export function AuthPage({ onSave }) {
         document.title = `Setup — ${SITE_NAME}`;
     }, []);
 
+    const handleNavigate = useCallback((slug) => {
+        if (slug === 'home') {
+            markSetupDone();
+            onSkip?.();
+            navigate('/');
+        } else {
+            navigate(`/${slug}`);
+        }
+        window.scrollTo(0, 0);
+    }, [navigate, onSkip]);
+
+    const handleSearch = useCallback((q) => {
+        navigate(`/search?q=${encodeURIComponent(q)}`);
+        window.scrollTo(0, 0);
+    }, [navigate]);
+
+    function handleSkip() {
+        markSetupDone();
+        onSkip?.();
+        navigate('/', { replace: true });
+    }
+
     async function handleSubmit(e) {
         e.preventDefault();
         const trimmed = key.trim();
         const trimmedSports = sportsKey.trim();
 
-        if (!trimmed) {
-            setError('Please enter your NewsAPI key.');
-            return;
-        }
-        if (!/^[0-9a-f]{32}$/i.test(trimmed)) {
-            setError(
-                'That does not look like a valid NewsAPI key (32-character hex string).'
-            );
-            return;
-        }
-
-        const canValidateLive =
-            import.meta.env.DEV || Boolean(import.meta.env.VITE_PROXY_URL);
-
         setTesting(true);
         setError('');
         try {
-            if (canValidateLive) {
-                const res = await fetch(
-                    `${NEWS_BASE}/top-headlines?language=en&pageSize=1`,
-                    { headers: { 'X-Api-Key': trimmed } }
-                );
-                let data;
-                try {
-                    data = await res.json();
-                } catch {
-                    throw new Error(
-                        'Unexpected response — proxy may not be reachable.'
-                    );
-                }
-                if (data.status !== 'ok') {
-                    throw new Error(data.message ?? 'Invalid NewsAPI key');
-                }
+            if (trimmed) {
+                await validateNewsKey(trimmed);
             }
-
             if (trimmedSports) {
                 await validateSportsKey(trimmedSports);
             }
@@ -72,109 +73,147 @@ export function AuthPage({ onSave }) {
         }
 
         setTesting(false);
-        setStoredKey(trimmed);
+        if (trimmed) {
+            setStoredKey(trimmed);
+        } else {
+            clearStoredKey();
+        }
         if (trimmedSports) {
             setStoredSportsKey(trimmedSports);
         } else {
             clearStoredSportsKey();
         }
-        onSave();
+        markSetupDone();
+        onSave?.();
         navigate('/', { replace: true });
     }
 
     return (
-        <div className="auth-page">
-            <div className="auth-logo">{SITE_NAME}</div>
+        <>
+            <Masthead
+                activeSlug=""
+                onNavigate={handleNavigate}
+                onSearch={handleSearch}
+            />
 
-            <div className="auth-card">
-                <p className="auth-desc">
-                    Connect your API keys to get started. Everything is saved only in your
-                    browser&apos;s <code>localStorage</code> — never stored on our servers.
-                </p>
-
-                <form onSubmit={handleSubmit} className="auth-form">
-                    <div className="auth-field">
-                        <div className="auth-field-head">
-                            <label htmlFor="newsapi-key" className="auth-field-label">
-                                1. NewsAPI key
-                            </label>
-                            <span className="auth-field-badge">Required</span>
-                        </div>
-                        <p className="auth-field-help">
-                            Get a free developer key at{' '}
-                            <a
-                                href="https://newsapi.org/register"
-                                target="_blank"
-                                rel="noopener noreferrer"
-                            >
-                                newsapi.org/register
-                            </a>{' '}
-                            (takes ~30 seconds).
+            <main className="content-wrapper">
+                <div className="auth-page">
+                    <div className="auth-header">
+                        <h1 className="auth-title">Welcome to {SITE_NAME}</h1>
+                        <p className="auth-subtitle">
+                            Connect optional personal API keys below for dedicated rate limits, or
+                            skip straight to the shared public edition.
                         </p>
-                        <input
-                            id="newsapi-key"
-                            className="auth-field-input"
-                            type="text"
-                            value={key}
-                            onChange={(e) => setKey(e.target.value)}
-                            placeholder="Paste your 32-character NewsAPI key…"
-                            autoFocus
-                            spellCheck={false}
-                        />
                     </div>
 
-                    <div className="auth-field">
-                        <div className="auth-field-head">
-                            <label htmlFor="sportsdb-key" className="auth-field-label">
-                                2. TheSportsDB API key
-                            </label>
-                            <span className="auth-field-badge auth-field-badge--optional">
-                                Optional
-                            </span>
+                    <section className="auth-card" aria-labelledby="setup-credentials-heading">
+                        <div className="auth-card-head">
+                            <h2 className="auth-card-title" id="setup-credentials-heading">
+                                API credentials
+                            </h2>
                         </div>
-                        <p className="auth-field-help">
-                            Powers live sports scores and fixtures via the v1 API. Leave blank to
-                            use the free key (<code>{DEFAULT_SPORTS_KEY}</code> — 1 event per
-                            league/search, 30 req/min), or enter your premium v1 key from{' '}
-                            <a
-                                href="https://www.thesportsdb.com/documentation"
-                                target="_blank"
-                                rel="noopener noreferrer"
-                            >
-                                thesportsdb.com/documentation
-                            </a>{' '}
-                            for higher limits.
+
+                        <p className="auth-desc">
+                            Both keys are optional. Anything you enter stays exclusively in your
+                            browser&apos;s <code>localStorage</code> and is never stored on our
+                            servers.
                         </p>
-                        <input
-                            id="sportsdb-key"
-                            className="auth-field-input"
-                            type="text"
-                            value={sportsKey}
-                            onChange={(e) => setSportsKey(e.target.value)}
-                            placeholder={`Optional — defaults to free key (${DEFAULT_SPORTS_KEY})`}
-                            spellCheck={false}
-                        />
-                    </div>
 
-                    {error && <div className="auth-error">{error}</div>}
+                        <form onSubmit={handleSubmit} className="auth-form">
+                            <div className="auth-field">
+                                <div className="auth-field-head">
+                                    <label htmlFor="newsapi-key" className="auth-field-label">
+                                        § 1 — NewsAPI key
+                                    </label>
+                                    <span className="auth-field-badge auth-field-badge--optional">
+                                        Optional
+                                    </span>
+                                </div>
+                                <p className="auth-field-help">
+                                    Leave blank to browse using the site&apos;s cached public feed,
+                                    or enter a personal key from{' '}
+                                    <a
+                                        href="https://newsapi.org/register"
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                    >
+                                        newsapi.org/register
+                                    </a>{' '}
+                                    for your own quota.
+                                </p>
+                                <input
+                                    id="newsapi-key"
+                                    className="auth-field-input"
+                                    type="text"
+                                    value={key}
+                                    onChange={(e) => setKey(e.target.value)}
+                                    placeholder="Optional — leave blank for shared public feed…"
+                                    autoFocus
+                                    spellCheck={false}
+                                />
+                            </div>
 
-                    <button type="submit" className="auth-submit" disabled={testing}>
-                        {testing ? 'Checking keys…' : 'Save & continue'}
-                    </button>
-                </form>
+                            <div className="auth-field">
+                                <div className="auth-field-head">
+                                    <label htmlFor="sportsdb-key" className="auth-field-label">
+                                        § 2 — TheSportsDB API key
+                                    </label>
+                                    <span className="auth-field-badge auth-field-badge--optional">
+                                        Optional
+                                    </span>
+                                </div>
+                                <p className="auth-field-help">
+                                    Powers live sports scores and fixtures via the v1 API. Leave
+                                    blank to use the free key (<code>{DEFAULT_SPORTS_KEY}</code> —
+                                    1 event per league/search, 30 req/min), or enter your premium v1
+                                    key from{' '}
+                                    <a
+                                        href="https://www.thesportsdb.com/documentation"
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                    >
+                                        thesportsdb.com/documentation
+                                    </a>{' '}
+                                    for higher limits.
+                                </p>
+                                <input
+                                    id="sportsdb-key"
+                                    className="auth-field-input"
+                                    type="text"
+                                    value={sportsKey}
+                                    onChange={(e) => setSportsKey(e.target.value)}
+                                    placeholder={`Optional — defaults to free key (${DEFAULT_SPORTS_KEY})`}
+                                    spellCheck={false}
+                                />
+                            </div>
 
-                <p className="auth-hint">
-                    You can reveal, update, or reset either key at any time from your{' '}
-                    <strong>Account</strong> page once signed in.
-                </p>
-            </div>
+                            {error && <div className="auth-error">{error}</div>}
 
-            <nav className="footer-nav" style={{ marginTop: '24px' }}>
-                <a href="#/about">About</a>
-                <a href="#/privacy">Privacy policy</a>
-                <a href="#/terms">Terms of service</a>
-                <a href="#/contact">Contact</a>
-            </nav>
-        </div>
+                            <div className="auth-actions">
+                                <button type="submit" className="auth-submit" disabled={testing}>
+                                    {testing ? 'Checking keys…' : 'Save & open feed'}
+                                </button>
+                                <button
+                                    type="button"
+                                    className="auth-skip"
+                                    onClick={handleSkip}
+                                    disabled={testing}
+                                    aria-label="Skip setup and browse public feed"
+                                >
+                                    Skip
+                                </button>
+                            </div>
+                        </form>
+                    </section>
+
+                    <p className="auth-hint">
+                        You can always add, update, or remove your API keys later in{' '}
+                        <Link to="/account">Account settings</Link>.
+                    </p>
+                </div>
+            </main>
+
+            <Footer />
+        </>
     );
 }

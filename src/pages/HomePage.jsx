@@ -119,12 +119,25 @@ export function HomePage({ articles, onOpen }) {
             />
 
             {/* Hero */}
-            <div className="hero-grid">
-                <HeroMain article={hero} onOpen={onOpen} />
-                {sec.map((a) => (
-                    <HeroSecondary key={a.url} article={a} onOpen={onOpen} />
-                ))}
-            </div>
+            {(hero || sec.length > 0) ? (
+                <div className="hero-grid">
+                    <HeroMain article={hero} onOpen={onOpen} />
+                    {sec.map((a) => (
+                        <HeroSecondary key={a.url} article={a} onOpen={onOpen} />
+                    ))}
+                </div>
+            ) : (
+                <p
+                    style={{
+                        fontFamily: 'var(--ui)',
+                        fontSize: 14,
+                        color: 'var(--mid)',
+                        padding: '24px 0',
+                    }}
+                >
+                    No stories available right now.
+                </p>
+            )}
 
             {/* Three-col */}
             {cols.length > 0 && (
@@ -144,7 +157,7 @@ export function HomePage({ articles, onOpen }) {
                 />
             )}
 
-            <SectionHead label="In depth" />
+            {listItems.length > 0 && <SectionHead label="In depth" />}
 
             {/* Main + sidebar */}
             <div className="main-sidebar">

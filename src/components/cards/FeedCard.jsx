@@ -1,29 +1,36 @@
+import { useState, useEffect } from 'react';
 import { CardMeta } from './CardMeta';
 
 export function FeedCard({ article, onOpen }) {
+    const [imgFailed, setImgFailed] = useState(false);
+
+    useEffect(() => {
+        setImgFailed(false);
+    }, [article?.urlToImage]);
+
     if (!article) return null;
     const letter = (article.source?.name ?? 'N')[0].toUpperCase();
+    const showImage = Boolean(article.urlToImage) && !imgFailed;
+
     return (
         <article
             className="feed-card"
             tabIndex="0"
             aria-label={article.title}
             onClick={() => onOpen(article)}
-            onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpen(article); } }}
+            onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    onOpen(article);
+                }
+            }}
         >
-            {article.urlToImage ? (
+            {showImage ? (
                 <img
                     src={article.urlToImage}
                     alt=""
                     loading="lazy"
-                    onError={(e) => {
-                        e.target.replaceWith(
-                            Object.assign(document.createElement('div'), {
-                                className: 'no-img-placeholder',
-                                innerHTML: `<span>${letter}</span>`,
-                            })
-                        );
-                    }}
+                    onError={() => setImgFailed(true)}
                 />
             ) : (
                 <div className="no-img-placeholder">

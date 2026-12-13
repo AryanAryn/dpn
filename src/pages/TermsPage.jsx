@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { SITE_NAME, GITHUB_REPO, CONTACT_EMAIL } from '../config.js';
 import { Masthead } from '../components/Masthead';
 import { Footer } from '../components/Footer';
@@ -50,7 +50,8 @@ export function TermsPage() {
                     <section className="static-section">
                         <h2>§ 3 — Your API keys &amp; third-party terms</h2>
                         <p>
-                            News feeds require a valid{' '}
+                            {SITE_NAME} works out of the box using the site&apos;s cached public
+                            feed. If you choose to enter a personal{' '}
                             <a
                                 href="https://newsapi.org"
                                 target="_blank"
@@ -58,8 +59,7 @@ export function TermsPage() {
                             >
                                 NewsAPI
                             </a>{' '}
-                            key obtained under NewsAPI&apos;s own Terms of Service. Sports scores
-                            use{' '}
+                            key or{' '}
                             <a
                                 href="https://www.thesportsdb.com"
                                 target="_blank"
@@ -67,14 +67,13 @@ export function TermsPage() {
                             >
                                 TheSportsDB
                             </a>{' '}
-                            via the free shared key or an optional personal key you provide. You are
-                            solely responsible for complying with each provider&apos;s plan
-                            restrictions, rate limits, and attribution rules.
+                            key, you are solely responsible for complying with each provider&apos;s
+                            plan restrictions, rate limits, and attribution rules.
                         </p>
                         <p>
                             In production, NewsAPI requests route through a stateless Cloudflare
-                            Worker CORS relay provided as a convenience with no guarantee of uptime
-                            or quota availability.
+                            Worker relay provided as a convenience with no guarantee of uptime or
+                            quota availability.
                         </p>
                     </section>
 
@@ -170,7 +169,7 @@ export function TermsPage() {
                         <p>
                             Questions regarding these Terms:{' '}
                             <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a> or visit the{' '}
-                            <a href="#/contact">Contact page</a>.
+                            <Link to="/contact">Contact page</Link>.
                         </p>
                     </section>
 

@@ -14,15 +14,26 @@ function isRecent(dateStr, maxAgeDays) {
  * @param {object}  opts
  * @param {number}  opts.maxAgeDays  – only return past events this many days old (default 1)
  * @param {boolean} opts.includeNext – also fetch next upcoming events (default false)
+ * @param {boolean} opts.enabled     – whether to execute requests (default true)
  */
-export function useSports({ maxAgeDays = 1, includeNext = false } = {}) {
+export function useSports({ maxAgeDays = 1, includeNext = false, enabled = true } = {}) {
     const [recent, setRecent] = useState([]);
     const [upcoming, setUpcoming] = useState([]);
-    const [loading, setLoading] = useState(true);
+    const [loading, setLoading] = useState(enabled);
     const [error, setError] = useState(null);
 
     useEffect(() => {
+        if (!enabled) {
+            setRecent([]);
+            setUpcoming([]);
+            setError(null);
+            setLoading(false);
+            return;
+        }
+
         let cancelled = false;
+        setLoading(true);
+        setError(null);
 
         async function load() {
             try {
@@ -54,6 +65,14 @@ export function useSports({ maxAgeDays = 1, includeNext = false } = {}) {
 
                 if (cancelled) return;
 
+                const allResults = [...recentResults, ...nextResults];
+                const allRejected =
+                    allResults.length > 0 && allResults.every((r) => r.status === 'rejected');
+                if (allRejected) {
+                    const firstReason = allResults[0]?.reason?.message;
+                    setError(firstReason || 'Sports scores are temporarily unavailable.');
+                }
+
                 const recentAll = recentResults
                     .filter((r) => r.status === 'fulfilled')
                     .flatMap((r) => r.value)
@@ -78,7 +97,7 @@ export function useSports({ maxAgeDays = 1, includeNext = false } = {}) {
         return () => {
             cancelled = true;
         };
-    }, [maxAgeDays, includeNext]);
+    }, [maxAgeDays, includeNext, enabled]);
 
     return { recent, upcoming, loading, error };
 }

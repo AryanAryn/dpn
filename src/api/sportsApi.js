@@ -16,10 +16,34 @@ export { _LEAGUES as LEAGUES };
 // ─── Simple cache & rate-limit guard ──────────────────────────────────────────
 const CACHE_TTL_MS = 5 * 60 * 1000;
 const RATE_LIMIT_COOLDOWN_MS = 60 * 1000;
+const SPORTS_TIMEOUT_MS = 10_000;
 
 const _cache = new Map();
 const _inflight = new Map();
 let _rateLimitedUntil = 0;
+
+function parseCooldownMs(res) {
+    const raw = Number(res.headers?.get?.('Retry-After'));
+    if (Number.isFinite(raw) && raw > 0) {
+        return Math.min(Math.max(raw * 1000, 15_000), 300_000);
+    }
+    return RATE_LIMIT_COOLDOWN_MS;
+}
+
+async function fetchWithTimeout(url) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), SPORTS_TIMEOUT_MS);
+    try {
+        return await fetch(url, { signal: controller.signal });
+    } catch (err) {
+        if (err?.name === 'AbortError') {
+            throw new Error('TheSportsDB request timed out — please try again shortly.');
+        }
+        throw new Error('Could not reach TheSportsDB — check your connection.');
+    } finally {
+        clearTimeout(timer);
+    }
+}
 
 /** Key management — optional user override stored in localStorage */
 export function getStoredSportsKey() {
@@ -59,9 +83,9 @@ export async function validateSportsKey(key) {
     }
 
     const base = getSportsBase(trimmed);
-    const res = await fetch(`${base}/all_sports.php`);
+    const res = await fetchWithTimeout(`${base}/all_sports.php`);
     if (res.status === 429) {
-        _rateLimitedUntil = Date.now() + RATE_LIMIT_COOLDOWN_MS;
+        _rateLimitedUntil = Date.now() + parseCooldownMs(res);
         throw new Error('TheSportsDB rate limit reached (HTTP 429) — wait 1 minute and try again.');
     }
     if (!res.ok) {
@@ -88,13 +112,18 @@ async function cachedFetch(url) {
     if (_inflight.has(url)) return _inflight.get(url);
 
     const promise = (async () => {
-        const res = await fetch(url);
+        const res = await fetchWithTimeout(url);
         if (res.status === 429) {
-            _rateLimitedUntil = Date.now() + RATE_LIMIT_COOLDOWN_MS;
-            throw new Error('TheSportsDB rate limit exceeded (HTTP 429)');
+            _rateLimitedUntil = Date.now() + parseCooldownMs(res);
+            throw new Error('TheSportsDB rate limit reached (HTTP 429) — wait 1 minute.');
         }
-        if (!res.ok) throw new Error(`TheSportsDB ${res.status}`);
-        const data = await res.json();
+        if (!res.ok) throw new Error(`TheSportsDB error (HTTP ${res.status})`);
+        let data;
+        try {
+            data = await res.json();
+        } catch {
+            throw new Error('Unexpected response from TheSportsDB.');
+        }
         _cache.set(url, data);
         setTimeout(() => _cache.delete(url), CACHE_TTL_MS);
         return data;

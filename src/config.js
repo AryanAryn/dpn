@@ -1,6 +1,8 @@
 // ─── App-wide configuration constants ────────────────────────────────────────
 
 // ── Site identity — update these when forking ────────────────────────────────
+/** Canonical site origin (used for sitemap / route metadata) */
+export const SITE_URL = 'https://news.aryanaryn.me';
 export const SITE_NAME = 'The Dispatch';
 export const SITE_OWNER = 'Aryan';
 /** GitHub repository URL */
@@ -20,6 +22,9 @@ export const NEWS_LS_KEY = 'dispatch_newsapi_key';
 /** localStorage key where the user's optional TheSportsDB key is stored */
 export const SPORTS_LS_KEY = 'dispatch_sportsdb_key';
 
+/** localStorage key tracking whether first-visit setup was completed or skipped */
+export const SETUP_SEEN_LS_KEY = 'dispatch_setup_done';
+
 /** localStorage key where recently read article history is stored */
 export const HISTORY_LS_KEY = 'dispatch_history';
 
@@ -32,14 +37,26 @@ export const SUPPRESSED_LS_KEY = 'dispatch_suppressed';
 /** localStorage key where article embedding vectors are cached */
 export const EMBED_VEC_LS_KEY = 'dispatch_embed_vec';
 
+/** Cloudflare Worker URL with any trailing slashes stripped */
+export const PROXY_URL = (import.meta.env.VITE_PROXY_URL ?? '').replace(/\/+$/, '');
+
 /**
- * NewsAPI base URL.
+ * NewsAPI base URL for personal user-supplied keys.
  * Dev:  Vite's dev-server proxy forwards /newsapi → newsapi.org (no CORS).
  * Prod: Cloudflare Worker CORS proxy URL supplied via VITE_PROXY_URL.
  */
 export const NEWS_BASE = import.meta.env.DEV
     ? '/newsapi/v2'
-    : `${import.meta.env.VITE_PROXY_URL ?? ''}/v2`;
+    : `${PROXY_URL}/v2`;
+
+/**
+ * NewsAPI base URL for the default public feed (when user has not set a key).
+ * Dev:  Vite's dev-server proxy forwards /public-newsapi → newsapi.org using local .env NEWSAPI_KEY.
+ * Prod: Cloudflare Worker edge-cached /public/v2 endpoint using Worker secret NEWSAPI_KEY.
+ */
+export const NEWS_PUBLIC_BASE = import.meta.env.DEV
+    ? '/public-newsapi/v2'
+    : `${PROXY_URL}/public/v2`;
 
 // ── TheSportsDB ──────────────────────────────────────────────────────────────
 /** Default API key — env override if provided, otherwise free public key "123" */
@@ -74,7 +91,7 @@ export const LEAGUES = [
 
 /**
  * Navigation sections — maps URL slug → display label → NewsAPI category key.
- * URL:  news.aryanaryn.me/#/technology
+ * URL:  news.aryanaryn.me/technology
  * slug: 'technology'  label: 'Technology'  apiKey: 'technology'
  * 'world' maps to NewsAPI 'general'; 'culture' maps to 'entertainment'.
  */

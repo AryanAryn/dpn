@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import { SectionHead } from '../components/SectionHead';
 import { HeroMain } from '../components/cards/HeroMain';
 import { HeroSecondary } from '../components/cards/HeroSecondary';
@@ -6,6 +7,7 @@ import { ListCard } from '../components/cards/ListCard';
 import { ScoresBand } from '../components/sports/ScoresBand';
 import { AdUnit } from '../components/AdUnit';
 import { useSports } from '../hooks/useSports';
+import { hasCustomSportsKey } from '../api/sportsApi';
 
 const LABELS = {
     general: 'World',
@@ -21,10 +23,11 @@ export function CategoryPage({ section, articles, onOpen }) {
     const label = LABELS[section] ?? section;
     const isSports = section === 'sports';
 
-    // Fetch sports data: on sports tab allow up to 7 days; otherwise skip
-    const { recent: recentEvents, upcoming } = useSports({
-        maxAgeDays: isSports ? 7 : 1,
-        includeNext: isSports,
+    // Fetch sports data only on the sports tab to save TheSportsDB rate-limit quota
+    const { recent: recentEvents, upcoming, error: sportsError } = useSports({
+        maxAgeDays: 7,
+        includeNext: true,
+        enabled: isSports,
     });
 
     const hero = articles[0];
@@ -35,6 +38,15 @@ export function CategoryPage({ section, articles, onOpen }) {
         return (
             <>
                 <SectionHead label="Sports" />
+
+                {sportsError && recentEvents.length === 0 && upcoming.length === 0 && (
+                    <p className="sports-status-note">
+                        <strong>Live scores unavailable:</strong> {sportsError}{' '}
+                        {hasCustomSportsKey() && (
+                            <Link to="/account">Check SportsDB key in Account →</Link>
+                        )}
+                    </p>
+                )}
 
                 {/* Live scores / recent results */}
                 {recentEvents.length > 0 && (
@@ -54,7 +66,9 @@ export function CategoryPage({ section, articles, onOpen }) {
                     />
                 )}
 
-                <AdUnit slot="9876543210" format="horizontal" />
+                {(articles.length > 0 || recentEvents.length > 0 || upcoming.length > 0) && (
+                    <AdUnit slot="9876543210" format="horizontal" />
+                )}
 
                 {/* Sports news */}
                 <div className="sports-layout">
@@ -99,11 +113,22 @@ export function CategoryPage({ section, articles, onOpen }) {
     return (
         <>
             <SectionHead label={label} />
-            {(hero || sec) && (
+            {(hero || sec) ? (
                 <div className="hero-grid">
                     <HeroMain article={hero} onOpen={onOpen} />
                     {sec && <HeroSecondary article={sec} onOpen={onOpen} />}
                 </div>
+            ) : (
+                <p
+                    style={{
+                        fontFamily: 'var(--ui)',
+                        fontSize: 14,
+                        color: 'var(--mid)',
+                        padding: '24px 0',
+                    }}
+                >
+                    No stories available in {label} right now.
+                </p>
             )}
             {rest.length > 0 && (
                 <>

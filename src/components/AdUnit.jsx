@@ -16,9 +16,10 @@ const PUB_ID = ADSENSE_PUB_ID;
  */
 export function AdUnit({ slot, format = 'auto', className = '' }) {
     const pushed = useRef(false);
+    const insRef = useRef(null);
 
     useEffect(() => {
-        if (pushed.current) return;
+        if (pushed.current || insRef.current?.getAttribute('data-adsbygoogle-status')) return;
         pushed.current = true;
         try {
             (window.adsbygoogle = window.adsbygoogle || []).push({});
@@ -30,6 +31,7 @@ export function AdUnit({ slot, format = 'auto', className = '' }) {
     return (
         <div className={`ad-unit ${className}`.trim()}>
             <ins
+                ref={insRef}
                 className="adsbygoogle"
                 style={{ display: 'block' }}
                 data-ad-client={PUB_ID}

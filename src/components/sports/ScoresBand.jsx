@@ -18,8 +18,8 @@ export function ScoresBand({ events, title = 'Scores & Results', note = 'Today Â
                 <span className="scores-band-note">{note}</span>
             </div>
             <div className="scores-scroll">
-                {events.map((e) => (
-                    <ScoreCard key={e.idEvent} event={e} />
+                {events.map((e, i) => (
+                    <ScoreCard key={`${e.idEvent ?? 'ev'}-${i}`} event={e} />
                 ))}
             </div>
         </div>

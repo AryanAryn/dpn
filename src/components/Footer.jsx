@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import { SITE_NAME } from '../config.js';
 
 export function Footer() {
@@ -6,10 +7,10 @@ export function Footer() {
             <div className="f-logo">{SITE_NAME}</div>
             <p>Powered by NewsAPI · All articles © their respective publishers</p>
             <nav className="footer-nav" aria-label="Footer navigation">
-                <a href="#/about">About</a>
-                <a href="#/contact">Contact</a>
-                <a href="#/privacy">Privacy policy</a>
-                <a href="#/terms">Terms of service</a>
+                <Link to="/about">About</Link>
+                <Link to="/contact">Contact</Link>
+                <Link to="/privacy">Privacy policy</Link>
+                <Link to="/terms">Terms of service</Link>
             </nav>
         </footer>
     );
