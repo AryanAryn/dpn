@@ -1,119 +1,62 @@
 # dispatch-proxy
 
-Cloudflare Worker that acts as a CORS proxy for [NewsAPI](https://newsapi.org), used by the [Dispatch News](https://news.aryanaryn.me) app.
+Cloudflare Worker powering [The Dispatch](https://news.aryanaryn.me): serves an edge-cached public NewsAPI feed via a Worker secret (`NEWSAPI_KEY`), acts as a CORS proxy for optional user-supplied keys, and computes semantic article embeddings via Cloudflare Workers AI.
 
-## Why this exists
+## Routes
 
-NewsAPI blocks direct browser requests from non-`localhost` origins on the free plan. This Worker sits between the browser and NewsAPI, adding the required CORS headers. No API key is stored on the server — users supply their own key from the browser, and it is forwarded in the `apiKey` query parameter to NewsAPI.
-
----
-
-## How it works
-
-```
-Browser  ──X-Api-Key header──▶  Worker  ──?apiKey=<key>──▶  newsapi.org
-         ◀────────────────────────────────────────────────
-                   (with CORS headers added)
-```
-
-- `GET /v2/<endpoint>?<params>` — proxied to `https://newsapi.org/v2/<endpoint>?<params>&apiKey=<key>`
-- `GET /health` — returns `{"status":"ok"}` so you can confirm the worker is live
-- Any other path → `404`
+- `GET /health` — returns `{"status":"ok","worker":"dispatch-proxy","publicFeed":true|false}`
+- `GET /public/v2/top-headlines` & `GET /public/v2/everything` — edge-cached public endpoints using the Worker secret `NEWSAPI_KEY` (2-hour TTL on headlines, 30-minute TTL on search; falls back to stale cache if upstream errors)
+- `GET /v2/<endpoint>?<params>` — pass-through CORS proxy for users supplying their own key via `X-Api-Key`
+- `POST /embed` — returns 384-dim embeddings from `@cf/baai/bge-small-en-v1.5` (up to 25 texts per call)
 
 ---
 
 ## Setup
 
-### 1. Clone this repo
-
-```bash
-git clone https://github.com/<you>/dispatch-proxy.git
-cd dispatch-proxy
-npm install
-```
-
-### 2. Update `wrangler.toml`
+### 1. Update `worker/wrangler.toml`
 
 Set `ALLOWED_ORIGIN` to your frontend domain:
 
 ```toml
 [vars]
-ALLOWED_ORIGIN = "https://your-frontend-domain.com"
+ALLOWED_ORIGIN = "https://news.aryanaryn.me"
 ```
 
-Use `"*"` during development if needed, but lock it before going to production.
-
-### 3. Deploy manually (first time)
+### 2. Store your `NEWSAPI_KEY` secret in Cloudflare
 
 ```bash
-# Install Wrangler globally if you haven't already
-npm install -g wrangler
+cd worker
+npm install
+npx wrangler secret put NEWSAPI_KEY
+```
 
-# Log in to your Cloudflare account
-wrangler login
+Or add it in the Cloudflare Dashboard under **Workers & Pages → dispatch-proxy → Settings → Variables and Secrets → Add (Secret)** with name `NEWSAPI_KEY`.
 
-# Deploy
+*(Optional)* For shared global caching across all Cloudflare edge locations, create a KV namespace (`npx wrangler kv namespace create FEED_CACHE`) and bind it in `worker/wrangler.toml` as `binding = "FEED_CACHE"`. Without KV, the Worker still caches via isolate memory and the Cache API on custom domains.
+
+### 3. Deploy
+
+```bash
 npm run deploy
 ```
 
-Wrangler will print your worker URL:
-```
-https://dispatch-proxy.<YOUR_ACCOUNT>.workers.dev
-```
-
-Copy this URL — you need it in the Dispatch News app's `.env` as `VITE_PROXY_URL`.
+Copy the printed worker URL into `.env` (`VITE_PROXY_URL=...`) and the GitHub repo variable of the same name.
 
 ### 4. Test it
 
 ```bash
 curl https://dispatch-proxy.<YOUR_ACCOUNT>.workers.dev/health
-# {"status":"ok","worker":"dispatch-proxy"}
+# {"status":"ok","worker":"dispatch-proxy","publicFeed":true}
 
-curl -H "X-Api-Key: YOUR_NEWSAPI_KEY" \
-  "https://dispatch-proxy.<YOUR_ACCOUNT>.workers.dev/v2/top-headlines?language=en&pageSize=1"
+curl "https://dispatch-proxy.<YOUR_ACCOUNT>.workers.dev/public/v2/top-headlines?language=en&pageSize=1"
 ```
 
 ---
 
 ## GitHub Actions auto-deploy
 
-Every push to `main` automatically deploys the worker via GitHub Actions.
+Pushing any file under `worker/` to `main` or `master` deploys the worker via `.github/workflows/deploy-worker.yml`.
 
-### Add the required secret
-
-1. Go to your repo → **Settings → Secrets and variables → Actions → New repository secret**
-2. Add:
-
-   | Secret | Value |
-   |---|---|
-   | `CF_API_TOKEN` | A Cloudflare API token with **Workers Scripts: Edit** permission |
-
-### Create the API token in Cloudflare
-
-1. [dash.cloudflare.com](https://dash.cloudflare.com) → **My Profile → API Tokens → Create Token**
-2. Use the **Edit Cloudflare Workers** template
-3. Copy the token and paste it as the `CF_API_TOKEN` secret above
-
-Once set, push any change to `main` and the workflow deploys automatically.
-
----
-
-## Local development
-
-```bash
-npm run dev
-```
-
-Starts a local worker at `http://localhost:8787`. Update the Dispatch News app's Vite proxy to point at this for local testing (or use the existing `/newsapi` proxy which bypasses this worker entirely in dev mode).
-
----
-
-## Environment variables
-
-Configured in `wrangler.toml` — not secrets, so safe to commit:
-
-| Variable | Description |
-|---|---|
-| `ALLOWED_ORIGIN` | CORS origin whitelist. Set to your frontend URL in production. |
-
-No worker secrets are needed.
+1. Go to your GitHub repo → **Settings → Secrets and variables → Actions → New repository secret**
+2. Add `CF_API_TOKEN` using Cloudflare's **Edit Cloudflare Workers** token template.
+3. Cloudflare preserves your `NEWSAPI_KEY` secret across automated deployments.

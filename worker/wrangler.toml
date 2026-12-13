@@ -13,6 +13,12 @@ ALLOWED_ORIGIN = "https://news.aryanaryn.me"
 [ai]
 binding = "AI"
 
+# ── Global public feed cache (Cloudflare KV) ──────────────────────────────────
+# Caches /public/v2/* responses globally across edge locations.
+[[kv_namespaces]]
+binding = "FEED_CACHE"
+id = "5e4ba9e9da51490aa7b6823f446705c4"
+
 # ── Deployment environments (optional) ───────────────────────────────────────
 # Uncomment to add a staging environment:
 #
