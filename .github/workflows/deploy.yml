@@ -33,7 +33,7 @@ jobs:
         run: npm ci
 
       # Inject build-time variables.
-      # VITE_SPORTSDB_KEY: add as a repo secret (Settings → Secrets and variables → Actions)
+      # VITE_SPORTSDB_KEY: optional fallback default v1 key (defaults to "123"; users can also enter their own in the browser)
       # VITE_PROXY_URL: add as a repo variable (Settings → Secrets and variables → Variables)
       # No VITE_NEWSAPI_KEY needed — users enter their own key in the browser.
       - name: Build

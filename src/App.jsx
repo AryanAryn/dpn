@@ -8,6 +8,7 @@ import { useNews } from './hooks/useNews';
 import { hasApiKey, clearStoredKey } from './api/newsApi';
 import { NAV_SECTIONS, SITE_NAME } from './config.js';
 import { Masthead } from './components/Masthead';
+import { Footer } from './components/Footer';
 import { Ticker } from './components/Ticker';
 import { ArticleModal } from './components/ArticleModal';
 import { HomePage } from './pages/HomePage';
@@ -99,16 +100,7 @@ function AppInner({ onClearKey }) {
 
             <main className="content-wrapper">{renderPage()}</main>
 
-            <footer>
-                <div className="f-logo">{SITE_NAME}</div>
-                <p>Powered by NewsAPI · All articles © their respective publishers</p>
-                <nav className="footer-nav" aria-label="Footer navigation">
-                    <a href="#/about">About</a>
-                    <a href="#/contact">Contact</a>
-                    <a href="#/privacy">Privacy policy</a>
-                    <a href="#/terms">Terms of service</a>
-                </nav>
-            </footer>
+            <Footer />
 
             <ArticleModal article={openArticle} onClose={handleClose} />
         </>

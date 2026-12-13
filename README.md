@@ -1,10 +1,10 @@
 # The Dispatch
 
-> A fast, personalised, NYT-style news aggregator — fully client-side, no backend required.
-> 100% AI vibe coded — built entirely with Claude Sonnet 4.6.
+> A fast, personalised, NYT-style news and sports aggregator — static React frontend paired with a lightweight, stateless Cloudflare Worker for NewsAPI CORS proxying and AI embeddings.
+> 100% AI vibe coded — originally built with Claude Sonnet 4.6.
 
 **Live site:** [news.aryanaryn.me](https://news.aryanaryn.me)
-**Repository:** [github.com/AryanAryn/Dispatch-News](https://github.com/AryanAryn/Dispatch-News)
+**Repository:** [github.com/AryanAryn/dpn](https://github.com/AryanAryn/dpn)
 
 ![React](https://img.shields.io/badge/React-18-61dafb?logo=react&logoColor=white)
 ![Vite](https://img.shields.io/badge/Vite-5-646cff?logo=vite&logoColor=white)
@@ -15,22 +15,20 @@
 
 ## Features
 
-- **NYT-style layout** — hero grid, three-column band, main + sidebar, editorial strip, and full feed grid
-- **Personalised feed** — two-tier recommendation engine: fast TF-IDF + NLP ranking on first load, then silently upgraded to semantic cosine similarity via Cloudflare Workers AI embeddings (`bge-small-en-v1.5`); blended 70% semantic / 30% TF-IDF with exponential recency decay and source-diversity penalty
-- **Interest management** — view your top interest tags on the home sidebar; remove individual topics or reset everything from the Account page
-- **Sports scores** — live results and upcoming fixtures via TheSportsDB, shown as a horizontally-scrollable scores band
-- **Sports-aware search** — detects sports queries and surfaces match scores alongside articles
-- **Breaking-news ticker** — animated headline strip on the home page
-- **Article modal** — in-app preview with HTML stripping; opens the full story at its original publication; full keyboard support and focus trap
-- **Click history** — stored in `localStorage`; powers the interest profile and "Recently read" sidebar
+- **NYT-style layout** — hero grid, three-column band, main + sidebar, editorial strip, and full feed grid across eight sections (`Home`, `World`, `Business`, `Technology`, `Science`, `Health`, `Sports`, `Culture`)
+- **Two-tier personalised feed** — instant TF-IDF + NLP ranking on load, asynchronously upgraded in production with semantic cosine similarity via Cloudflare Workers AI embeddings (`@cf/baai/bge-small-en-v1.5`), blended 70% semantic / 30% TF-IDF with exponential recency decay and a source-diversity penalty
+- **Interest management** — inspect your top interest tags on the home sidebar; remove individual topics or reset your Feed profile independently of Recently read from the Account page
+- **Sports scores** — recent results and upcoming fixtures via TheSportsDB, rendered as horizontally scrollable score bands
+- **Sports-aware search** — detects sports queries and surfaces match scores alongside news articles
+- **Breaking-news ticker** — continuously scrolling headline strip on the home page
+- **Article modal** — in-app preview with HTML stripping, keyboard navigation (`Esc` to close, `Tab` focus trap), and direct links to the original publication
+- **Local storage state** — API keys (`dispatch_newsapi_key` and optional `dispatch_sportsdb_key`), Recently read (`dispatch_history`), Feed profile (`dispatch_profile`), removed topics (`dispatch_suppressed`), cached embedding vectors (`dispatch_embed_vec`), and shown-feed state are stored exclusively in browser `localStorage`
 - **Per-page titles** — `document.title` updates dynamically on every route change
-- **Type system** — Minor Third (×1.200) scale with 11 CSS tokens (`--text-xs` to `--text-6xl`)
-- **Responsive** — mobile-first with a hamburger nav
-- **SEO-ready** — meta description, Open Graph, Twitter Card, canonical URL, `robots.txt`, `sitemap.xml`, semantic HTML landmarks (`<main>`, `<article>`, `<nav aria-label>`)
-- **Accessible** — `role="dialog"` + focus trap on modal, `aria-current="page"` on active nav, keyboard-navigable article cards, global `:focus-visible` ring
-- **Google AdSense ready** — `<AdUnit>` component pre-wired; add your publisher ID and slots
+- **Type system** — Minor Third (×1.200) scale with CSS tokens (`--text-xs` to `--text-6xl`)
+- **Responsive & accessible** — mobile-first layout with a hamburger nav, `role="dialog"` modal, `aria-current="page"` on active nav items, keyboard-accessible cards, and `:focus-visible` outlines
+- **Google AdSense ready** — `<AdUnit>` component pre-wired; swap in your publisher ID and ad slot IDs
 - **Footer pages** — About, Privacy Policy, Terms of Service, and Contact pages included
-- **CI/CD** — GitHub Actions builds and deploys to GitHub Pages on every push to `main`
+- **CI/CD** — GitHub Actions builds and deploys the site to GitHub Pages and deploys `worker/` to Cloudflare Workers
 
 ---
 
@@ -39,15 +37,15 @@
 | Layer | Choice |
 |---|---|
 | Framework | React 18 + Vite 5 |
-| Routing | React Router v6 (hash-based for GitHub Pages) |
-| Styling | Plain CSS with design tokens |
-| Fonts | Playfair Display · Merriweather · Roboto Condensed · IBM Plex Serif |
+| Routing | React Router v7 (`HashRouter` for GitHub Pages) |
+| Styling | Plain CSS with design tokens (`src/index.css`) |
+| Fonts | Playfair Display · Merriweather · Roboto Condensed |
 | NLP | [compromise](https://github.com/spencermountain/compromise) v14 |
-| Embeddings | Cloudflare Workers AI · `@cf/baai/bge-small-en-v1.5` (384-dim, free tier) |
+| Embeddings | Cloudflare Workers AI · `@cf/baai/bge-small-en-v1.5` (384-dim) |
 | News data | [NewsAPI](https://newsapi.org) |
 | Sports data | [TheSportsDB](https://www.thesportsdb.com) v1 |
 | Ads | Google AdSense |
-| CORS proxy | Cloudflare Worker (source in `worker/`) |
+| CORS proxy & AI | Cloudflare Worker (source in `worker/`) |
 | Hosting | GitHub Pages (via GitHub Actions) |
 
 ---
@@ -57,8 +55,8 @@
 ### 1. Clone & install
 
 ```bash
-git clone https://github.com/AryanAryn/Dispatch-News.git
-cd Dispatch-News
+git clone https://github.com/AryanAryn/dpn.git
+cd dpn
 npm install
 ```
 
@@ -67,15 +65,15 @@ npm install
 Create a `.env` file in the project root:
 
 ```env
-VITE_SPORTSDB_KEY=3          # free public key; upgrade for higher rate limits
-VITE_PROXY_URL=              # your Cloudflare Worker URL (see below)
+VITE_SPORTSDB_KEY=123        # optional default v1 key ("123" if omitted; users can override in the browser)
+VITE_PROXY_URL=              # your Cloudflare Worker URL for production builds
 ```
 
-> **No `VITE_NEWSAPI_KEY` needed.** Users enter their own key on first visit. It is stored in `localStorage` only and never sent to any server you control.
+> **No `VITE_NEWSAPI_KEY` needed.** Users enter their own NewsAPI key on first visit (and optionally their own TheSportsDB key). Keys are stored in `localStorage` only (`dispatch_newsapi_key`, `dispatch_sportsdb_key`) and never stored on any server.
 
 ### 3. Site identity (for forks)
 
-Open `src/config.js` and update the identity block at the top:
+Open `src/config.js` and update the identity constants at the top:
 
 ```js
 export const SITE_NAME      = 'The Dispatch';
@@ -85,7 +83,7 @@ export const GITHUB_PROFILE = 'https://github.com/you';
 export const CONTACT_EMAIL  = 'you@example.com';
 ```
 
-These values are used throughout the About, Privacy Policy, Terms, and Contact pages.
+These values are shared across the header, footer, About, Privacy Policy, Terms of Service, and Contact pages.
 
 ### 4. Run locally
 
@@ -93,7 +91,7 @@ These values are used throughout the About, Privacy Policy, Terms, and Contact p
 npm run dev
 ```
 
-Open [http://localhost:5173](http://localhost:5173). On first visit you will be prompted for your NewsAPI key. Vite proxies requests locally — no CORS issues.
+Open [http://localhost:5173](http://localhost:5173). On first visit you will be prompted for your NewsAPI key (from [newsapi.org/register](https://newsapi.org/register)) and an optional TheSportsDB v1 key (from [thesportsdb.com/documentation](https://www.thesportsdb.com/documentation), or leave blank for free key `123`). Vite proxies `/newsapi` and `/sportsdb` locally — no CORS issues. Local dev automatically falls back to pure on-device TF-IDF ranking.
 
 ### 5. Production build
 
@@ -106,14 +104,14 @@ npm run preview
 
 ## Deploying to GitHub Pages
 
-A ready-made workflow lives at `.github/workflows/deploy.yml`.
+The deployment workflow lives at `.github/workflows/deploy.yml` (runs on pushes to `main` or `master` when files outside `worker/` change, or manually via `workflow_dispatch`).
 
 1. **Enable Pages**: Settings → Pages → Source → **GitHub Actions**
-2. **Add secret** (Settings → Secrets and variables → Actions → Secrets):
+2. **Add secret** (optional — Settings → Secrets and variables → Actions → Secrets):
 
    | Secret | Value |
    |---|---|
-   | `VITE_SPORTSDB_KEY` | `3` or a paid key |
+   | `VITE_SPORTSDB_KEY` | Optional fallback default v1 key (`123` if omitted; users can also set their own in Setup or Account) |
 
 3. **Add variable** (Settings → Secrets and variables → Actions → Variables):
 
@@ -121,31 +119,32 @@ A ready-made workflow lives at `.github/workflows/deploy.yml`.
    |---|---|
    | `VITE_PROXY_URL` | your Cloudflare Worker URL |
 
-4. Push to `main` — the workflow builds and deploys automatically.
+4. Push to `main` (or trigger manually) — the workflow builds and deploys automatically.
 
 ---
 
 ## Recommendation Engine
 
-Feed ranking runs in two transparent phases so the page is never blocked:
+Feed ranking runs in two phases so the page renders immediately without blocking:
 
 | Phase | When | Method |
 |---|---|---|
-| **1 — TF-IDF** | Immediate (synchronous) | Named-entity extraction via `compromise`; term frequency weighted by recency decay; 22% source-diversity penalty |
-| **2 — Semantic** | ~1 s after articles load | Vectors fetched from `POST /embed` (CF Workers AI); user profile built by averaging the last 30 read articles; blended 70% cosine similarity + 30% TF-IDF |
+| **1 — TF-IDF** | Immediate (synchronous) | Named-entity phrase & noun extraction via `compromise`; exponential recency decay (3-day half-life); 22% source-diversity penalty per repeated outlet |
+| **2 — Semantic** | Asynchronous after articles load (prod) | Vectors fetched from `POST /embed` on the Cloudflare Worker; user taste vector averages up to the last 30 read articles; blended 70% cosine similarity + 30% TF-IDF |
 
-Articles that haven't been vectorised yet are ranked at a 30% TF-IDF discount so they're still surfaced rather than buried.
+When a semantic profile exists, articles without a cached embedding vector yet are scored using their TF-IDF weight alone (`0.3 * normTf`) rather than receiving a semantic boost.
 
-Vectors are cached in `localStorage` under `dispatch_embed_vec` (capped at 300 entries ≈ 450 KB). No article text leaves the browser except to your own Cloudflare Worker.
+Vectors are cached in `localStorage` under `dispatch_embed_vec` (capped at 300 entries). Your reading history, suppressed terms, and taste profile stay in the browser; only public article titles and short descriptions (up to 512 characters) are sent to `POST /embed`.
 
 ---
 
 ## Cloudflare Worker (CORS Proxy + AI Embeddings)
 
-The worker in `worker/` does two things:
+The worker in `worker/` provides three routes:
 
-1. **CORS proxy** — forwards NewsAPI requests so the browser isn't blocked by CORS on the free plan. The user's key travels as `X-Api-Key`; nothing is stored server-side.
-2. **Embeddings endpoint** — `POST /embed` accepts up to 25 article texts and returns 384-dimensional vectors from `@cf/baai/bge-small-en-v1.5` via the [Cloudflare Workers AI](https://developers.cloudflare.com/workers-ai/) binding. Used to power semantic feed ranking. Free tier covers ~10,000 requests/day.
+1. **`GET /health`** — returns `{"status":"ok","worker":"dispatch-proxy"}` for health checks.
+2. **`GET /v2/*`** — stateless CORS proxy for NewsAPI. Forwards the user's `X-Api-Key` header as the upstream `apiKey` query parameter, adds CORS headers restricted to `ALLOWED_ORIGIN` in `worker/wrangler.toml`, and strips `Set-Cookie`.
+3. **`POST /embed`** — accepts up to 25 article texts per call and returns 384-dimensional vectors from `@cf/baai/bge-small-en-v1.5` via the [Cloudflare Workers AI](https://developers.cloudflare.com/workers-ai/) `[ai]` binding.
 
 ```bash
 npm install -g wrangler
@@ -153,11 +152,11 @@ wrangler login
 cd worker && npm install && npm run deploy
 ```
 
-Copy the printed worker URL into `.env` (`VITE_PROXY_URL=...`) and the GitHub repo variable of the same name.
+Copy the printed worker URL into `.env` (`VITE_PROXY_URL=...`) and the GitHub repository variable of the same name.
 
-> **CF AI binding** is declared in `worker/wrangler.toml` under `[ai]` and requires no extra secrets or paid plan.
+> **CF AI binding** is declared in `worker/wrangler.toml` under `[ai]` and requires no extra secrets.
 
-> **CI/CD**: pushing any file under `worker/` triggers `.github/workflows/deploy-worker.yml`. Requires a `CF_API_TOKEN` secret with *Workers Scripts: Edit* permission.
+> **CI/CD**: pushing changes under `worker/` triggers `.github/workflows/deploy-worker.yml`. Requires a `CF_API_TOKEN` secret with *Workers Scripts: Edit* permission.
 
 ---
 
@@ -166,18 +165,20 @@ Copy the printed worker URL into `.env` (`VITE_PROXY_URL=...`) and the GitHub re
 ```
 src/
 ├── api/
-│   ├── newsApi.js          # NewsAPI wrapper · 5-min cache · fetchEmbeddings()
-│   └── sportsApi.js        # TheSportsDB wrapper
+│   ├── newsApi.js                  # NewsAPI wrapper · 5-min cache · fetchEmbeddings()
+│   └── sportsApi.js                # TheSportsDB wrapper
 ├── components/
-│   ├── cards/              # HeroMain · HeroSecondary · ColCard · ListCard · FeedCard · EditorialCard
-│   ├── sports/             # ScoreCard · ScoresBand
+│   ├── cards/                      # CardMeta · HeroMain · HeroSecondary · ColCard · ListCard · FeedCard · EditorialCard
+│   ├── sports/                     # ScoreCard · ScoresBand
 │   ├── AdUnit.jsx
 │   ├── ArticleModal.jsx
+│   ├── BackButton.jsx
+│   ├── Footer.jsx
 │   ├── Masthead.jsx
 │   ├── SectionHead.jsx
 │   └── Ticker.jsx
 ├── context/
-│   └── PersonalizationContext.jsx  # history · interest suppression · full reset
+│   └── PersonalizationContext.jsx  # history · topic suppression · full reset
 ├── hooks/
 │   ├── useNews.js
 │   └── useSports.js
@@ -192,35 +193,38 @@ src/
 │   ├── SearchPage.jsx
 │   └── TermsPage.jsx
 ├── utils/
-│   ├── recommend.js        # TF-IDF + NLP · cosine similarity · semantic blended ranking
+│   ├── recommend.js                # TF-IDF + NLP · cosine similarity · semantic blended ranking
 │   └── time.js
-├── config.js               # Site identity, API config, nav sections, localStorage keys
-└── index.css               # Design tokens + full stylesheet
+├── App.jsx                         # Routing, auth guard, and app shell
+├── main.jsx                        # React root mount
+├── config.js                       # Site identity, API config, nav sections, localStorage keys
+└── index.css                       # Design tokens + full stylesheet
 public/
-├── robots.txt              # Allows all crawlers; points to sitemap
-└── sitemap.xml             # Canonical root URL declaration
+├── CNAME                           # Custom domain for GitHub Pages
+├── robots.txt                      # Allows all crawlers; points to sitemap
+└── sitemap.xml                     # Canonical root URL declaration
 worker/
-├── wrangler.toml           # [ai] binding for Workers AI
-└── src/index.js            # CORS proxy (/v2/*) + embedding endpoint (POST /embed)
+├── package.json
+├── README.md
+├── wrangler.toml                   # [ai] binding and ALLOWED_ORIGIN config
+└── src/index.js                    # /health · /v2/* CORS proxy · POST /embed endpoint
 ```
 
 ---
 
 ## Google AdSense
 
-The publisher ID is set in `index.html` and `src/config.js`. To use your own:
+The publisher ID is configured in `index.html` and `src/config.js`. To use your own:
 
 1. Replace `ADSENSE_PUB_ID` in `src/config.js`
 2. Replace the `<script>` tag in `index.html`
 3. Update the `slot` prop on each `<AdUnit>` in `HomePage.jsx` and `CategoryPage.jsx`
 
-Ads appear only after your site is reviewed and approved by Google AdSense (typically 2–4 weeks).
-
 ---
 
 ## Built with AI
 
-This project is **100% AI vibe coded** — every line of code, design decision, and documentation was generated in collaboration with **[Claude Sonnet 4.6](https://www.anthropic.com/claude)** (Anthropic). No manual coding; purely prompt-driven development.
+This project was **100% AI vibe coded** — generated through conversational prompting, originally built with **[Claude Sonnet 4.6](https://www.anthropic.com/claude)** (Anthropic).
 
 ---
 

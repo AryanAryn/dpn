@@ -1,11 +1,22 @@
 import { useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { SITE_NAME, GITHUB_REPO, GITHUB_PROFILE, CONTACT_EMAIL } from '../config.js';
+import {
+    SITE_NAME,
+    SITE_OWNER,
+    GITHUB_REPO,
+    GITHUB_PROFILE,
+    CONTACT_EMAIL,
+} from '../config.js';
 import { Masthead } from '../components/Masthead';
+import { Footer } from '../components/Footer';
+import { BackButton } from '../components/BackButton';
 
 export function ContactPage() {
     const navigate = useNavigate();
-    useEffect(() => { document.title = `Contact — The Dispatch`; }, []);
+    useEffect(() => {
+        document.title = `Contact — ${SITE_NAME}`;
+    }, []);
+
     return (
         <>
             <Masthead
@@ -17,9 +28,17 @@ export function ContactPage() {
             <main className="content-wrapper">
                 <div className="static-page">
                     <h1 className="static-page-title">Contact</h1>
+                    <p className="static-page-meta">
+                        Questions, feedback, publisher inquiries &amp; issue tracking
+                    </p>
 
                     <section className="static-section">
-                        <h2>Email</h2>
+                        <h2>§ 1 — Direct email</h2>
+                        <p>
+                            For privacy requests, publisher or attribution inquiries, advertising
+                            matters, security disclosures, or general questions, contact{' '}
+                            {SITE_OWNER} directly:
+                        </p>
                         <p>
                             <a href={`mailto:${CONTACT_EMAIL}`} className="static-contact-link">
                                 {CONTACT_EMAIL}
@@ -28,22 +47,24 @@ export function ContactPage() {
                     </section>
 
                     <section className="static-section">
-                        <h2>GitHub</h2>
+                        <h2>§ 2 — Bug reports &amp; feature requests</h2>
                         <p>
-                            <a href={GITHUB_PROFILE} target="_blank" rel="noopener noreferrer" className="static-contact-link">
-                                {GITHUB_PROFILE}
-                            </a>
-                        </p>
-                    </section>
-
-                    <section className="static-section">
-                        <h2>Bug reports &amp; feature requests</h2>
-                        <p>
-                            Use the{' '}
-                            <a href={`${GITHUB_REPO}/issues`} target="_blank" rel="noopener noreferrer">
+                            Found a broken layout, feed issue, or have an idea for {SITE_NAME}?
+                            Please open an issue on the{' '}
+                            <a
+                                href={`${GITHUB_REPO}/issues`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                            >
                                 GitHub Issues tracker
                             </a>{' '}
-                            so conversations stay public and searchable.
+                            so discussions remain public and searchable.
+                        </p>
+                        <p>
+                            When reporting a bug, including your browser, screen size, and the
+                            steps to reproduce helps a lot —{' '}
+                            <strong>never include your NewsAPI key</strong> in public issues or
+                            screenshots.
                         </p>
                         <a
                             className="static-link-btn"
@@ -54,19 +75,61 @@ export function ContactPage() {
                             Open an issue →
                         </a>
                     </section>
+
+                    <section className="static-section">
+                        <h2>§ 3 — Source code &amp; contributions</h2>
+                        <p>
+                            {SITE_NAME} is open-source under the MIT License. Pull requests,
+                            documentation improvements, and forks are always welcome:
+                        </p>
+                        <ul>
+                            <li>
+                                <strong>Repository</strong> —{' '}
+                                <a
+                                    href={GITHUB_REPO}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="static-contact-link"
+                                >
+                                    {GITHUB_REPO}
+                                </a>
+                            </li>
+                            <li>
+                                <strong>Maintainer</strong> —{' '}
+                                <a
+                                    href={GITHUB_PROFILE}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="static-contact-link"
+                                >
+                                    {GITHUB_PROFILE}
+                                </a>
+                            </li>
+                        </ul>
+                    </section>
+
+                    <section className="static-section">
+                        <h2>§ 4 — Quick self-service</h2>
+                        <ul>
+                            <li>
+                                <strong>API key &amp; feed reset</strong> — swap or clear your
+                                NewsAPI key, suppress topics, or reset recommendations in{' '}
+                                <a href="#/account">Account settings</a>.
+                            </li>
+                            <li>
+                                <strong>Policies &amp; terms</strong> — review browser storage,
+                                Cloudflare Worker proxying, and AdSense disclosures in the{' '}
+                                <a href="#/privacy">Privacy Policy</a> and{' '}
+                                <a href="#/terms">Terms of Service</a>.
+                            </li>
+                        </ul>
+                    </section>
+
+                    <BackButton />
                 </div>
             </main>
 
-            <footer>
-                <div className="f-logo">{SITE_NAME}</div>
-                <p>Powered by NewsAPI · All articles © their respective publishers</p>
-                <nav className="footer-nav" aria-label="Footer navigation">
-                    <a href="#/about">About</a>
-                    <a href="#/contact">Contact</a>
-                    <a href="#/privacy">Privacy policy</a>
-                    <a href="#/terms">Terms of service</a>
-                </nav>
-            </footer>
+            <Footer />
         </>
     );
 }

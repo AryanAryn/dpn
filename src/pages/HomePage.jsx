@@ -28,9 +28,14 @@ function shuffle(arr) {
 }
 
 export function HomePage({ articles, onOpen }) {
-    const { history, interests, suppressedTerms } = usePersonalization();
+    const {
+        history,
+        profileHistory,
+        interests,
+        suppressedTerms,
+    } = usePersonalization();
     const navigate = useNavigate();
-    const isPersonalized = history.length > 0;
+    const isPersonalized = profileHistory.length > 0;
 
     // Sports scores ≤1 day old for the home page sidebar band
     const { recent: sportsEvents } = useSports({ maxAgeDays: 1 });
@@ -63,14 +68,19 @@ export function HomePage({ articles, onOpen }) {
 
     const ranked = useMemo(() => {
         if (!isPersonalized) return articles;
-        const top = rankArticlesSemantic(articles, history, vectorCache, suppressedTerms);
+        const top = rankArticlesSemantic(
+            articles,
+            profileHistory,
+            vectorCache,
+            suppressedTerms
+        );
         // Demote articles already shown in a recent visit so fresh ones surface
         const fresh = top.filter(a => !shownSet.has(a.url));
         const stale = top.filter(a => shownSet.has(a.url));
         const merged = [...fresh, ...stale];
         // Keep top-ranked locked for hero slots, shuffle the long tail for variety
         return [...merged.slice(0, 16), ...shuffle(merged.slice(16))];
-    }, [articles, history, vectorCache, suppressedTerms, isPersonalized, shownSet]);
+    }, [articles, profileHistory, vectorCache, suppressedTerms, isPersonalized, shownSet]);
 
     // After rendering, persist the currently featured URLs so next visit shows new ones
     useEffect(() => {

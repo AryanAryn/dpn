@@ -4,7 +4,7 @@
 export const SITE_NAME = 'The Dispatch';
 export const SITE_OWNER = 'Aryan';
 /** GitHub repository URL */
-export const GITHUB_REPO = 'https://github.com/AryanAryn/Dispatch-News';
+export const GITHUB_REPO = 'https://github.com/AryanAryn/dpn';
 /** GitHub profile URL */
 export const GITHUB_PROFILE = 'https://github.com/AryanAryn';
 /** Contact email address */
@@ -17,8 +17,14 @@ export const ADSENSE_PUB_ID = 'ca-pub-4943024009014829';
 /** localStorage key where the user's NewsAPI key is stored */
 export const NEWS_LS_KEY = 'dispatch_newsapi_key';
 
-/** localStorage key where reading history is stored */
+/** localStorage key where the user's optional TheSportsDB key is stored */
+export const SPORTS_LS_KEY = 'dispatch_sportsdb_key';
+
+/** localStorage key where recently read article history is stored */
 export const HISTORY_LS_KEY = 'dispatch_history';
+
+/** localStorage key where feed recommendation profile history is stored */
+export const PROFILE_LS_KEY = 'dispatch_profile';
 
 /** localStorage key where suppressed recommendation terms are stored */
 export const SUPPRESSED_LS_KEY = 'dispatch_suppressed';
@@ -36,17 +42,26 @@ export const NEWS_BASE = import.meta.env.DEV
     : `${import.meta.env.VITE_PROXY_URL ?? ''}/v2`;
 
 // ── TheSportsDB ──────────────────────────────────────────────────────────────
-/** API key — free public key is "3"; override with VITE_SPORTSDB_KEY */
-export const SPORTS_KEY = import.meta.env.VITE_SPORTSDB_KEY ?? '3';
+/** Default API key — env override if provided, otherwise free public key "123" */
+export const DEFAULT_SPORTS_KEY = import.meta.env.VITE_SPORTSDB_KEY || '123';
+
+/** Kept for compatibility; prefer getStoredSportsKey() / getSportsBase() */
+export const SPORTS_KEY = DEFAULT_SPORTS_KEY;
 
 /**
- * TheSportsDB base URL.
+ * Build TheSportsDB base URL for a given API key.
  * Dev:  Vite proxy forwards /sportsdb → thesportsdb.com (no CORS).
- * Prod: Call TheSportsDB directly — its endpoint is CORS-open for free keys.
+ * Prod: Call TheSportsDB directly — its endpoint is CORS-open for v1 keys.
  */
-export const SPORTS_BASE = import.meta.env.DEV
-    ? `/sportsdb/api/v1/json/${SPORTS_KEY}`
-    : `https://www.thesportsdb.com/api/v1/json/${SPORTS_KEY}`;
+export function getSportsBase(key = DEFAULT_SPORTS_KEY) {
+    const resolved = (key || DEFAULT_SPORTS_KEY).trim();
+    const encoded = encodeURIComponent(resolved);
+    return import.meta.env.DEV
+        ? `/sportsdb/api/v1/json/${encoded}`
+        : `https://www.thesportsdb.com/api/v1/json/${encoded}`;
+}
+
+export const SPORTS_BASE = getSportsBase(DEFAULT_SPORTS_KEY);
 
 /** Well-known league IDs tracked in the scores band */
 export const LEAGUES = [

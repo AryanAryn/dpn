@@ -1,27 +1,90 @@
 import { useState, useCallback, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { getStoredKey, clearStoredKey } from '../api/newsApi';
+import {
+    getStoredSportsKey,
+    setStoredSportsKey,
+    clearStoredSportsKey,
+    validateSportsKey,
+} from '../api/sportsApi';
 import { usePersonalization } from '../context/PersonalizationContext';
 import { topInterests } from '../utils/recommend';
+import { fmtTime } from '../utils/time';
+import { DEFAULT_SPORTS_KEY, SITE_NAME } from '../config.js';
 import { Masthead } from '../components/Masthead';
+import { Footer } from '../components/Footer';
+import { BackButton } from '../components/BackButton';
+
+const HISTORY_PREVIEW_COUNT = 8;
+
+function EyeToggleIcon({ visible }) {
+    return visible ? (
+        <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            width="16"
+            height="16"
+        >
+            <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94" />
+            <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19" />
+            <line x1="1" y1="1" x2="23" y2="23" />
+        </svg>
+    ) : (
+        <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            width="16"
+            height="16"
+        >
+            <path d="M1 12S5 4 12 4s11 8 11 8-4 8-11 8S1 12 1 12z" />
+            <circle cx="12" cy="12" r="3" />
+        </svg>
+    );
+}
+
+function maskKey(val) {
+    if (!val) return '';
+    if (val.length <= 8) return '•'.repeat(val.length);
+    return val.slice(0, 6) + '••••••••••••••••••••' + val.slice(-4);
+}
 
 export function AccountPage({ onClearKey }) {
     const navigate = useNavigate();
     const [revealed, setRevealed] = useState(false);
+    const [sportsRevealed, setSportsRevealed] = useState(false);
     const [showConfirm, setShowConfirm] = useState(false);
     const [showResetConfirm, setShowResetConfirm] = useState(false);
+    const [showClearHistoryConfirm, setShowClearHistoryConfirm] = useState(false);
+    const [showAllHistory, setShowAllHistory] = useState(false);
+
+    const [customSportsKey, setCustomSportsKey] = useState(() => getStoredSportsKey());
+    const [editingSports, setEditingSports] = useState(false);
+    const [sportsDraft, setSportsDraft] = useState('');
+    const [sportsSaving, setSportsSaving] = useState(false);
+    const [sportsError, setSportsError] = useState('');
+
     const storedKey = getStoredKey();
-    const { history, suppressedTerms, suppressTerm, clearAllRecommendations } = usePersonalization();
+    const {
+        history,
+        profileHistory,
+        removeRead,
+        clearHistory,
+        suppressedTerms,
+        suppressTerm,
+        clearAllRecommendations,
+    } = usePersonalization();
     const activeInterests = useMemo(
-        () => topInterests(history, suppressedTerms, 20),
-        [history, suppressedTerms]
+        () => topInterests(profileHistory, suppressedTerms, 20),
+        [profileHistory, suppressedTerms]
     );
 
-    useEffect(() => { document.title = `Account — The Dispatch`; }, []);
-
-    const maskedKey = storedKey
-        ? storedKey.slice(0, 6) + '••••••••••••••••••••' + storedKey.slice(-4)
-        : '';
+    useEffect(() => {
+        document.title = `Account — ${SITE_NAME}`;
+    }, []);
 
     const handleNavigate = useCallback((slug) => {
         navigate(slug === 'home' ? '/' : `/${slug}`);
@@ -37,6 +100,50 @@ export function AccountPage({ onClearKey }) {
         navigate('/auth', { replace: true });
     }
 
+    function openSportsEditor() {
+        setSportsDraft(customSportsKey);
+        setSportsError('');
+        setEditingSports(true);
+    }
+
+    async function handleSaveSportsKey(e) {
+        e.preventDefault();
+        const trimmed = sportsDraft.trim();
+        if (!trimmed) {
+            clearStoredSportsKey();
+            setCustomSportsKey('');
+            setSportsRevealed(false);
+            setEditingSports(false);
+            setSportsError('');
+            return;
+        }
+
+        setSportsSaving(true);
+        setSportsError('');
+        try {
+            await validateSportsKey(trimmed);
+            setStoredSportsKey(trimmed);
+            setCustomSportsKey(trimmed);
+            setEditingSports(false);
+        } catch (err) {
+            setSportsError(err.message ?? 'Could not validate TheSportsDB key.');
+        } finally {
+            setSportsSaving(false);
+        }
+    }
+
+    function handleResetSportsKey() {
+        clearStoredSportsKey();
+        setCustomSportsKey('');
+        setSportsRevealed(false);
+        setEditingSports(false);
+        setSportsError('');
+    }
+
+    const visibleHistory = showAllHistory
+        ? history
+        : history.slice(0, HISTORY_PREVIEW_COUNT);
+
     return (
         <>
             <Masthead
@@ -48,145 +155,431 @@ export function AccountPage({ onClearKey }) {
             <main className="content-wrapper">
                 <div className="account-page">
                     <div className="account-header">
-                        <div className="account-avatar">
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
-                                <circle cx="12" cy="8" r="4" />
-                                <path d="M4 20c0-4 3.6-7 8-7s8 3 8 7" />
-                            </svg>
+                        <div className="account-header-main">
+                            <div className="account-avatar" aria-hidden="true">
+                                <svg
+                                    viewBox="0 0 24 24"
+                                    fill="none"
+                                    stroke="currentColor"
+                                    strokeWidth="1.5"
+                                >
+                                    <circle cx="12" cy="8" r="4" />
+                                    <path d="M4 20c0-4 3.6-7 8-7s8 3 8 7" />
+                                </svg>
+                            </div>
+                            <div>
+                                <h1 className="account-title">Your Account</h1>
+                                <p className="account-subtitle">
+                                    Manage your API credentials, feed profile, and reading history.
+                                </p>
+                            </div>
                         </div>
-                        <div>
-                            <h1 className="account-title">Your Account</h1>
-                            <p className="account-subtitle">API key stored locally in your browser</p>
+
+                        <div className="account-stats" aria-label="Account summary">
+                            <div className="account-stat">
+                                <div className="account-stat-num">{history.length}</div>
+                                <div className="account-stat-label">Read</div>
+                            </div>
+                            <div className="account-stat">
+                                <div className="account-stat-num">{activeInterests.length}</div>
+                                <div className="account-stat-label">Topics</div>
+                            </div>
                         </div>
                     </div>
 
-                    <section className="account-section">
-                        <h2 className="account-section-title">NewsAPI key</h2>
+                    <div className="account-grid">
+                        {/* Left column: grouped API credentials */}
+                        <section className="account-panel" aria-labelledby="credentials-heading">
+                            <div className="account-panel-head">
+                                <h2 className="account-panel-title" id="credentials-heading">
+                                    API credentials
+                                </h2>
+                                <span className="account-panel-meta">Stored in browser</span>
+                            </div>
 
-                        <div className="account-key-row">
-                            <code className="account-key-value">
-                                {revealed ? storedKey : maskedKey}
-                            </code>
-                            <button
-                                className="account-btn-ghost"
-                                onClick={() => setRevealed(v => !v)}
-                                title={revealed ? 'Hide key' : 'Reveal key'}
-                            >
-                                {revealed ? (
-                                    // eye-off icon
-                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" width="16" height="16">
-                                        <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94" />
-                                        <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19" />
-                                        <line x1="1" y1="1" x2="23" y2="23" />
-                                    </svg>
-                                ) : (
-                                    // eye icon
-                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" width="16" height="16">
-                                        <path d="M1 12S5 4 12 4s11 8 11 8-4 8-11 8S1 12 1 12z" />
-                                        <circle cx="12" cy="12" r="3" />
-                                    </svg>
-                                )}
-                            </button>
-                        </div>
+                            <div className="account-cred-group">
+                                <div className="account-cred-head">
+                                    <h3 className="account-cred-title">NewsAPI</h3>
+                                    <span className="account-cred-badge account-cred-badge--required">
+                                        Required
+                                    </span>
+                                </div>
 
-                        <p className="account-key-note">
-                            Your key is never sent to our servers — it goes directly to the NewsAPI proxy in your browser.
-                        </p>
-                    </section>
+                                <div className="account-key-row">
+                                    <code className="account-key-value">
+                                        {revealed ? storedKey : maskKey(storedKey)}
+                                    </code>
+                                    <button
+                                        className="account-btn-ghost"
+                                        onClick={() => setRevealed((v) => !v)}
+                                        aria-label={
+                                            revealed ? 'Hide NewsAPI key' : 'Reveal NewsAPI key'
+                                        }
+                                        title={revealed ? 'Hide key' : 'Reveal key'}
+                                    >
+                                        <EyeToggleIcon visible={revealed} />
+                                    </button>
+                                </div>
 
-                    <section className="account-section">
-                        <h2 className="account-section-title">My interests</h2>
-
-                        {activeInterests.length > 0 ? (
-                            <>
                                 <p className="account-key-note">
-                                    {history.length} {history.length === 1 ? 'article' : 'articles'} read
-                                    {' — tap × to remove a topic from your feed.'}
+                                    Saved in browser <code>localStorage</code> and sent only in
+                                    request headers when fetching headlines. Need a new key? Get
+                                    one free at{' '}
+                                    <a
+                                        href="https://newsapi.org/register"
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                    >
+                                        newsapi.org/register
+                                    </a>
+                                    .
                                 </p>
-                                <ul className="interest-tags" aria-label="Your interest topics">
-                                    {activeInterests.map((term) => (
-                                        <li key={term} className="interest-tag">
-                                            <span>{term}</span>
-                                            <button
-                                                className="interest-tag-remove"
-                                                aria-label={`Remove ${term}`}
-                                                onClick={() => suppressTerm(term)}
-                                            >
-                                                ×
-                                            </button>
-                                        </li>
-                                    ))}
-                                </ul>
-                            </>
-                        ) : (
-                            <p className="account-key-note">
-                                {history.length > 0
-                                    ? 'All topics cleared — keep reading to rebuild your profile.'
-                                    : 'No interests yet — start reading articles to personalise your feed.'}
-                            </p>
-                        )}
 
-                        {(history.length > 0 || suppressedTerms.size > 0) && (
-                            !showResetConfirm ? (
-                                <button
-                                    className="account-btn-danger"
-                                    style={{ marginTop: '16px' }}
-                                    onClick={() => setShowResetConfirm(true)}
-                                >
-                                    Reset all recommendations
-                                </button>
-                            ) : (
-                                <div className="account-confirm" style={{ marginTop: '16px' }}>
-                                    <p>This clears your reading history and all topic customisations. Your API key is not affected.</p>
-                                    <div className="account-confirm-btns">
+                                <div className="account-panel-actions">
+                                    {!showConfirm ? (
                                         <button
                                             className="account-btn-danger"
-                                            onClick={() => { clearAllRecommendations(); setShowResetConfirm(false); }}
+                                            onClick={() => setShowConfirm(true)}
                                         >
-                                            Yes, reset all
+                                            Change NewsAPI key
                                         </button>
+                                    ) : (
+                                        <div className="account-confirm">
+                                            <p>
+                                                This clears your saved NewsAPI key and returns you
+                                                to the setup screen. Your reading history and feed
+                                                profile stay intact.
+                                            </p>
+                                            <div className="account-confirm-btns">
+                                                <button
+                                                    className="account-btn-danger"
+                                                    onClick={handleChangeKey}
+                                                >
+                                                    Yes, clear key
+                                                </button>
+                                                <button
+                                                    className="account-btn-ghost account-btn-ghost-text"
+                                                    onClick={() => setShowConfirm(false)}
+                                                >
+                                                    Cancel
+                                                </button>
+                                            </div>
+                                        </div>
+                                    )}
+                                </div>
+                            </div>
+
+                            <div className="account-cred-group">
+                                <div className="account-cred-head">
+                                    <h3 className="account-cred-title">TheSportsDB</h3>
+                                    <span
+                                        className={`account-cred-badge${
+                                            customSportsKey ? '' : ' account-cred-badge--muted'
+                                        }`}
+                                    >
+                                        {customSportsKey
+                                            ? 'Custom key active'
+                                            : 'Using free default'}
+                                    </span>
+                                </div>
+
+                                <div className="account-key-row">
+                                    <code className="account-key-value">
+                                        {customSportsKey
+                                            ? (sportsRevealed
+                                                ? customSportsKey
+                                                : maskKey(customSportsKey))
+                                            : `${DEFAULT_SPORTS_KEY} (free public default)`}
+                                    </code>
+                                    {customSportsKey && (
                                         <button
                                             className="account-btn-ghost"
-                                            onClick={() => setShowResetConfirm(false)}
+                                            onClick={() => setSportsRevealed((v) => !v)}
+                                            aria-label={
+                                                sportsRevealed
+                                                    ? 'Hide TheSportsDB key'
+                                                    : 'Reveal TheSportsDB key'
+                                            }
+                                            title={sportsRevealed ? 'Hide key' : 'Reveal key'}
                                         >
-                                            Cancel
+                                            <EyeToggleIcon visible={sportsRevealed} />
                                         </button>
-                                    </div>
+                                    )}
                                 </div>
-                            )
-                        )}
-                    </section>
 
-                    <section className="account-section">
-                        <h2 className="account-section-title">Actions</h2>
+                                <p className="account-key-note">
+                                    Powers live scores, upcoming fixtures, and sports search via the
+                                    v1 API. Leave unset for the free key (
+                                    <code>{DEFAULT_SPORTS_KEY}</code> — 1 event per league/search,
+                                    30 req/min), or enter your premium v1 key from{' '}
+                                    <a
+                                        href="https://www.thesportsdb.com/documentation"
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                    >
+                                        thesportsdb.com/documentation
+                                    </a>{' '}
+                                    for higher limits.
+                                </p>
 
-                        {!showConfirm ? (
-                            <button
-                                className="account-btn-danger"
-                                onClick={() => setShowConfirm(true)}
-                            >
-                                Change API key
-                            </button>
-                        ) : (
+                                {!editingSports ? (
+                                    <div className="account-panel-actions">
+                                        <button
+                                            className="account-btn-danger"
+                                            onClick={openSportsEditor}
+                                        >
+                                            {customSportsKey ? 'Change SportsDB key' : 'Set custom key'}
+                                        </button>
+                                        {customSportsKey && (
+                                            <button
+                                                className="account-btn-ghost account-btn-ghost-text"
+                                                onClick={handleResetSportsKey}
+                                            >
+                                                Use free default ({DEFAULT_SPORTS_KEY})
+                                            </button>
+                                        )}
+                                    </div>
+                                ) : (
+                                    <form
+                                        onSubmit={handleSaveSportsKey}
+                                        className="account-edit-form"
+                                    >
+                                        <div className="auth-input-row">
+                                            <input
+                                                type="text"
+                                                value={sportsDraft}
+                                                onChange={(e) => setSportsDraft(e.target.value)}
+                                                placeholder={`Enter TheSportsDB key (blank for ${DEFAULT_SPORTS_KEY})…`}
+                                                spellCheck={false}
+                                                autoFocus
+                                            />
+                                            <button type="submit" disabled={sportsSaving}>
+                                                {sportsSaving ? 'Checking…' : 'Save key'}
+                                            </button>
+                                        </div>
+
+                                        {sportsError && (
+                                            <div className="auth-error">{sportsError}</div>
+                                        )}
+
+                                        <div className="account-edit-actions">
+                                            <button
+                                                type="button"
+                                                className="account-btn-ghost account-btn-ghost-text"
+                                                onClick={() => {
+                                                    setEditingSports(false);
+                                                    setSportsError('');
+                                                }}
+                                            >
+                                                Cancel
+                                            </button>
+                                        </div>
+                                    </form>
+                                )}
+                            </div>
+                        </section>
+
+                        {/* Right column: single black Feed profile block */}
+                        <aside className="account-feed-box" aria-labelledby="feed-profile-heading">
+                            <div className="account-feed-head">
+                                <h2 className="account-feed-title" id="feed-profile-heading">
+                                    Feed profile
+                                </h2>
+                                <span className="account-feed-status">
+                                    {profileHistory.length > 0 ? 'Personalised' : 'Default'}
+                                </span>
+                            </div>
+
+                            {activeInterests.length > 0 ? (
+                                <>
+                                    <p className="account-feed-desc">
+                                        Built locally from {profileHistory.length}{' '}
+                                        {profileHistory.length === 1 ? 'article' : 'articles'} via
+                                        named-entity ranking and semantic similarity. Tap × to
+                                        remove a topic from your feed.
+                                    </p>
+                                    <ul
+                                        className="account-feed-tags"
+                                        aria-label="Feed profile topics"
+                                    >
+                                        {activeInterests.map((term) => (
+                                            <li key={term} className="account-feed-tag">
+                                                <span>{term}</span>
+                                                <button
+                                                    className="account-feed-tag-remove"
+                                                    aria-label={`Remove ${term}`}
+                                                    onClick={() => suppressTerm(term)}
+                                                >
+                                                    ×
+                                                </button>
+                                            </li>
+                                        ))}
+                                    </ul>
+                                </>
+                            ) : (
+                                <p className="account-feed-desc">
+                                    {profileHistory.length > 0
+                                        ? 'All extracted topics were removed — keep reading or reset your feed profile to rebuild your interests.'
+                                        : 'No active topic profile yet. Stories you open on the front page automatically shape your personalised feed.'}
+                                </p>
+                            )}
+
+                            {suppressedTerms.size > 0 && (
+                                <p className="account-feed-meta">
+                                    {suppressedTerms.size}{' '}
+                                    {suppressedTerms.size === 1 ? 'topic' : 'topics'} removed from
+                                    recommendations.
+                                </p>
+                            )}
+
+                            {(profileHistory.length > 0 || suppressedTerms.size > 0) && (
+                                <div className="account-feed-actions">
+                                    {!showResetConfirm ? (
+                                        <button
+                                            className="account-feed-reset"
+                                            onClick={() => setShowResetConfirm(true)}
+                                        >
+                                            Reset feed profile
+                                        </button>
+                                    ) : (
+                                        <div className="account-feed-confirm">
+                                            <p>
+                                                Resets feed ranking and removed topics. Recently
+                                                read and your API keys stay untouched.
+                                            </p>
+                                            <div className="account-confirm-btns">
+                                                <button
+                                                    className="account-feed-reset"
+                                                    onClick={() => {
+                                                        clearAllRecommendations();
+                                                        setShowResetConfirm(false);
+                                                    }}
+                                                >
+                                                    Yes, reset profile
+                                                </button>
+                                                <button
+                                                    className="account-feed-cancel"
+                                                    onClick={() => setShowResetConfirm(false)}
+                                                >
+                                                    Cancel
+                                                </button>
+                                            </div>
+                                        </div>
+                                    )}
+                                </div>
+                            )}
+                        </aside>
+                    </div>
+
+                    {/* Full-width Recently read archive — independent of Feed profile */}
+                    <section
+                        className="account-panel account-history-panel"
+                        aria-labelledby="recently-read-heading"
+                    >
+                        <div className="account-history-head">
+                            <div className="account-history-head-left">
+                                <h2 className="account-panel-title" id="recently-read-heading">
+                                    Recently read
+                                </h2>
+                                <span className="account-panel-meta">
+                                    {history.length} {history.length === 1 ? 'article' : 'articles'}
+                                </span>
+                            </div>
+
+                            {history.length > 0 && !showClearHistoryConfirm && (
+                                <button
+                                    className="account-btn-ghost account-btn-ghost-text"
+                                    onClick={() => setShowClearHistoryConfirm(true)}
+                                >
+                                    Clear all
+                                </button>
+                            )}
+                        </div>
+
+                        {showClearHistoryConfirm && (
                             <div className="account-confirm">
-                                <p>This will clear your saved key and take you to the key entry screen. Continue?</p>
+                                <p>
+                                    Remove all {history.length} articles from Recently read? Your
+                                    Feed profile will not be affected.
+                                </p>
                                 <div className="account-confirm-btns">
-                                    <button className="account-btn-danger" onClick={handleChangeKey}>
-                                        Yes, clear key
+                                    <button
+                                        className="account-btn-danger"
+                                        onClick={() => {
+                                            clearHistory();
+                                            setShowClearHistoryConfirm(false);
+                                            setShowAllHistory(false);
+                                        }}
+                                    >
+                                        Yes, clear all
                                     </button>
-                                    <button className="account-btn-ghost" onClick={() => setShowConfirm(false)}>
+                                    <button
+                                        className="account-btn-ghost account-btn-ghost-text"
+                                        onClick={() => setShowClearHistoryConfirm(false)}
+                                    >
                                         Cancel
                                     </button>
                                 </div>
                             </div>
                         )}
+
+                        {history.length > 0 ? (
+                            <>
+                                <div className="account-history-list">
+                                    {visibleHistory.map((h, i) => (
+                                        <div key={h.url ?? i} className="account-history-row">
+                                            <div className="account-history-info">
+                                                <a
+                                                    className="account-history-title"
+                                                    href={h.url}
+                                                    target="_blank"
+                                                    rel="noopener noreferrer"
+                                                >
+                                                    {h.title}
+                                                </a>
+                                                <div className="account-history-meta">
+                                                    {h.source ?? 'Publisher'}
+                                                    {h.ts ? ` · ${fmtTime(h.ts)}` : ''}
+                                                </div>
+                                            </div>
+                                            <button
+                                                className="account-history-remove"
+                                                aria-label={`Remove ${h.title} from recently read`}
+                                                title="Remove from recently read"
+                                                onClick={() => removeRead(h.url)}
+                                            >
+                                                ×
+                                            </button>
+                                        </div>
+                                    ))}
+                                </div>
+
+                                {history.length > HISTORY_PREVIEW_COUNT && (
+                                    <div className="account-history-more">
+                                        <button
+                                            className="account-btn-ghost account-btn-ghost-text"
+                                            onClick={() => setShowAllHistory((v) => !v)}
+                                        >
+                                            {showAllHistory
+                                                ? 'Show fewer'
+                                                : `Show all (${history.length})`}
+                                        </button>
+                                    </div>
+                                )}
+                            </>
+                        ) : (
+                            <p className="account-history-empty">
+                                No recently read articles saved. Stories you open on the feed
+                                appear here and can be removed individually or cleared anytime.
+                            </p>
+                        )}
                     </section>
 
-                    <button className="account-back" onClick={() => navigate(-1)}>
-                        ← Back
-                    </button>
+                    <BackButton />
                 </div>
             </main>
+
+            <Footer />
         </>
     );
 }

@@ -1,48 +1,137 @@
 /**
- * TheSportsDB API wrapper.
- * Base URL and league list are configured in src/config.js.
+ * TheSportsDB v1 API wrapper.
+ * Supports an optional user-supplied v1 key stored in localStorage, falling
+ * back to DEFAULT_SPORTS_KEY ("123" or VITE_SPORTSDB_KEY) when unset.
  */
 
-import { SPORTS_BASE, LEAGUES as _LEAGUES } from '../config.js';
+import {
+    SPORTS_LS_KEY,
+    DEFAULT_SPORTS_KEY,
+    LEAGUES as _LEAGUES,
+    getSportsBase,
+} from '../config.js';
 
 export { _LEAGUES as LEAGUES };
-const BASE = SPORTS_BASE;
 
-// ─── Simple cache ─────────────────────────────────────────────────────────────
+// ─── Simple cache & rate-limit guard ──────────────────────────────────────────
+const CACHE_TTL_MS = 5 * 60 * 1000;
+const RATE_LIMIT_COOLDOWN_MS = 60 * 1000;
+
 const _cache = new Map();
+const _inflight = new Map();
+let _rateLimitedUntil = 0;
+
+/** Key management — optional user override stored in localStorage */
+export function getStoredSportsKey() {
+    return localStorage.getItem(SPORTS_LS_KEY) ?? '';
+}
+
+export function getEffectiveSportsKey() {
+    return getStoredSportsKey() || DEFAULT_SPORTS_KEY;
+}
+
+export function hasCustomSportsKey() {
+    return Boolean(getStoredSportsKey());
+}
+
+export function setStoredSportsKey(key) {
+    const trimmed = key.trim();
+    if (trimmed) {
+        localStorage.setItem(SPORTS_LS_KEY, trimmed);
+    } else {
+        localStorage.removeItem(SPORTS_LS_KEY);
+    }
+    _cache.clear();
+    _rateLimitedUntil = 0;
+}
+
+export function clearStoredSportsKey() {
+    localStorage.removeItem(SPORTS_LS_KEY);
+    _cache.clear();
+    _rateLimitedUntil = 0;
+}
+
+/** Validate format and verify a TheSportsDB v1 key against all_sports.php */
+export async function validateSportsKey(key) {
+    const trimmed = key.trim();
+    if (!/^[a-z0-9_-]{1,64}$/i.test(trimmed)) {
+        throw new Error('TheSportsDB v1 key may only contain letters, numbers, "-" or "_".');
+    }
+
+    const base = getSportsBase(trimmed);
+    const res = await fetch(`${base}/all_sports.php`);
+    if (res.status === 429) {
+        _rateLimitedUntil = Date.now() + RATE_LIMIT_COOLDOWN_MS;
+        throw new Error('TheSportsDB rate limit reached (HTTP 429) — wait 1 minute and try again.');
+    }
+    if (!res.ok) {
+        throw new Error(`TheSportsDB rejected that key (HTTP ${res.status}).`);
+    }
+
+    let data;
+    try {
+        data = await res.json();
+    } catch {
+        throw new Error('Unexpected response from TheSportsDB — check your key and try again.');
+    }
+
+    if (!data || !Array.isArray(data.sports)) {
+        throw new Error('That key did not return valid sports data from TheSportsDB.');
+    }
+}
 
 async function cachedFetch(url) {
     if (_cache.has(url)) return _cache.get(url);
-    const res = await fetch(url);
-    if (!res.ok) throw new Error(`TheSportsDB ${res.status}`);
-    const data = await res.json();
-    _cache.set(url, data);
-    setTimeout(() => _cache.delete(url), 5 * 60 * 1000);
-    return data;
+    if (Date.now() < _rateLimitedUntil) {
+        throw new Error('TheSportsDB rate limit active — retrying after 1 minute.');
+    }
+    if (_inflight.has(url)) return _inflight.get(url);
+
+    const promise = (async () => {
+        const res = await fetch(url);
+        if (res.status === 429) {
+            _rateLimitedUntil = Date.now() + RATE_LIMIT_COOLDOWN_MS;
+            throw new Error('TheSportsDB rate limit exceeded (HTTP 429)');
+        }
+        if (!res.ok) throw new Error(`TheSportsDB ${res.status}`);
+        const data = await res.json();
+        _cache.set(url, data);
+        setTimeout(() => _cache.delete(url), CACHE_TTL_MS);
+        return data;
+    })().finally(() => {
+        _inflight.delete(url);
+    });
+
+    _inflight.set(url, promise);
+    return promise;
 }
 
 // ─── API calls ────────────────────────────────────────────────────────────────
 
-/** Fetch the last ≤15 completed events for a league */
+/** Fetch recent completed events for a league (free key: 1, premium: up to 20) */
 export async function fetchRecentEvents(leagueId) {
-    const data = await cachedFetch(`${BASE}/eventspastleague.php?id=${leagueId}`);
+    const base = getSportsBase(getEffectiveSportsKey());
+    const data = await cachedFetch(`${base}/eventspastleague.php?id=${leagueId}`);
     return (data.events ?? []).filter(Boolean);
 }
 
-/** Fetch the next ≤5 upcoming events for a league */
+/** Fetch upcoming events for a league (free key: 1, premium: up to 20) */
 export async function fetchNextEvents(leagueId) {
-    const data = await cachedFetch(`${BASE}/eventsnextleague.php?id=${leagueId}`);
+    const base = getSportsBase(getEffectiveSportsKey());
+    const data = await cachedFetch(`${base}/eventsnextleague.php?id=${leagueId}`);
     return (data.events ?? []).filter(Boolean);
 }
 
 /**
- * Text-search events by team / tournament name.
+ * Text-search events by title (spaces normalised to "_" per TheSportsDB docs).
  * Returns [] rather than throwing on no-match responses.
  */
 export async function searchEvents(query) {
-    if (!query) return [];
+    const normalized = query?.trim().replace(/\s+/g, '_');
+    if (!normalized) return [];
+    const base = getSportsBase(getEffectiveSportsKey());
     const data = await cachedFetch(
-        `${BASE}/searchevents.php?e=${encodeURIComponent(query)}`
+        `${base}/searchevents.php?e=${encodeURIComponent(normalized)}`
     );
     return (data.event ?? []).filter(Boolean);
 }
